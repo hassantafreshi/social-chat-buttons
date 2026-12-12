@@ -14,7 +14,8 @@
  * Domain Path: /languages
  */
 
-if ( ! defined( 'ABSPATH' ) ) { exit; }
+if ( ! defined( 'ABSPATH' ) ) {
+	exit; }
 
 // Keep this in sync with the "Version" header above and "Stable tag" in readme.txt
 // (the deploy workflow refuses to release when they differ).
@@ -36,7 +37,13 @@ WPSCB_Chat::instance();
 
 function wpscb_activate() {
 	if ( get_option( WPSCB_OPTION_SETTINGS ) === false ) {
-		update_option( WPSCB_OPTION_SETTINGS, array( 'enabled' => 1, 'position' => 'right' ) );
+		update_option(
+			WPSCB_OPTION_SETTINGS,
+			array(
+				'enabled'  => 1,
+				'position' => 'right',
+			)
+		);
 	}
 	if ( get_option( WPSCB_OPTION_CONTACTS ) === false ) {
 		update_option( WPSCB_OPTION_CONTACTS, array() );
@@ -62,7 +69,7 @@ register_deactivation_hook( __FILE__, 'wpscb_deactivate' );
  */
 function wpscb_maybe_upgrade() {
 	$installed = get_option( WPSCB_OPTION_VERSION, '' );
-	if ( $installed === WPSCB_VERSION ) {
+	if ( WPSCB_VERSION === $installed ) {
 		return;
 	}
 
@@ -70,8 +77,8 @@ function wpscb_maybe_upgrade() {
 	// Hide it for everyone once; site owners can turn it back on in Settings → Advanced.
 	if ( ( '' === $installed || version_compare( $installed, '2.0.0', '<' ) ) && ! get_option( 'wpscb_credit_optin_migrated' ) ) {
 		update_option( 'wpscb_credit_optin_migrated', 1 );
-		$adv = get_option( 'wpscb_advanced_settings', array() );
-		$adv = is_array( $adv ) ? $adv : array();
+		$adv                   = get_option( 'wpscb_advanced_settings', array() );
+		$adv                   = is_array( $adv ) ? $adv : array();
 		$adv['hide_copyright'] = 1;
 		update_option( 'wpscb_advanced_settings', $adv );
 	}

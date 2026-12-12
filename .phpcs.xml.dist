@@ -22,10 +22,7 @@
 	<config name="testVersion" value="7.4-"/>
 	<rule ref="PHPCompatibilityWP"/>
 
-	<!--
-	Minimum WordPress version. The plugin header still says 5.0, but the live chat uses REST API
-	features that need WordPress 5.6+, so sniffs are configured for 5.6.
-	-->
+	<!-- Minimum WordPress version (matches "Requires at least: 5.6"). -->
 	<config name="minimum_wp_version" value="5.6"/>
 
 	<!-- WordPress-Extra (Core + extra best practices). WordPress-Docs is intentionally not included. -->
@@ -35,6 +32,15 @@
 		<properties>
 			<property name="text_domain" type="array">
 				<element value="social-chat-buttons"/>
+			</property>
+		</properties>
+	</rule>
+
+	<!-- Registered in WPSCB_Chat::add_capabilities(). -->
+	<rule ref="WordPress.WP.Capabilities">
+		<properties>
+			<property name="custom_capabilities" type="array">
+				<element value="wpscb_answer_chats"/>
 			</property>
 		</properties>
 	</rule>
