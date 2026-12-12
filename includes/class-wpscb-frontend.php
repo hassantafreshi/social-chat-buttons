@@ -53,8 +53,12 @@ class WPSCB_Frontend {
             'i18n' => array(
                 /* translators: Text displayed on the frontend widget to initiate a chat */
                 'chat' => esc_html__( 'Chat', 'social-chat-buttons' ),
+                /* translators: Accessible label of the button that closes the chat popup */
+                'close' => esc_html__( 'Close', 'social-chat-buttons' ),
                 'poweredBy' =>  $poweredBy,
             ),
+            // In-site live chat (lazy-loaded bundle). Disabled → array( 'enabled' => false ).
+            'chat' => WPSCB_Chat::instance()->front_config(),
         ) );
     }
 
@@ -64,7 +68,8 @@ class WPSCB_Frontend {
         // Skip enabled and contacts check in preview mode
         if ( empty( $settings['enabled'] )  ) { return; }
         $contacts = $this->core->wpscb_get_contacts();
-        if ( empty( $contacts )  ) { return; }
+        // A chat-only setup (live chat on, no contact buttons) still needs the widget root.
+        if ( empty( $contacts ) && ! WPSCB_Chat::instance()->is_live_chat_enabled() ) { return; }
         if ( ! $this->wpscb_current_page_allowed( $this->core->wpscb_get_advanced_settings() ) ) { return; }
 
         $position_class = $settings['position'] === 'left' ? 'wpscb-left' : 'wpscb-right';
@@ -123,7 +128,7 @@ class WPSCB_Frontend {
 				'description' => sprintf( esc_html__( '%s lets you add WhatsApp, Telegram, and social chat buttons to your WordPress site so visitors can start a conversation with one click. Lightweight, mobile-friendly, and completely free.', 'social-chat-buttons' ), esc_html__( 'Social Chat Buttons', 'social-chat-buttons' ) ),
 				'applicationCategory' => ['BusinessApplication', 'WebApplication', 'CommunicationApplication'],
 				'operatingSystem'     => 'WordPress',
-				'softwareVersion'     => defined('WPSCB_PLUGIN_VERSION') ? WPSCB_PLUGIN_VERSION : '1.0.2',
+				'softwareVersion'     => WPSCB_VERSION,
 				'url'   => $wp_url,
 				'downloadUrl' => $wp_url,
 				'isAccessibleForFree' => true,

@@ -1,0 +1,123 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  php-lint:
+    name: PHP lint (${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['7.4', '8.0', '8.1', '8.2', '8.3', '8.4']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: none
+
+      - name: Lint PHP files
+        run: find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l
+
+  tests:
+    name: Tests (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['7.4', '8.3']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: none
+
+      - name: Run tests
+        run: php tests/run.php
+
+  phpcs:
+    name: PHPCS (WordPress Coding Standards)
+    runs-on: ubuntu-latest
+    # Legacy code is not WPCS-clean yet: report, but do not fail the workflow.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer
+
+      - name: Install WPCS and PHPCompatibilityWP
+        run: |
+          composer global config --no-interaction allow-plugins.dealerdirect/phpcodesniffer-composer-installer true
+          composer global require --no-interaction --no-progress \
+            "wp-coding-standards/wpcs:^3" \
+            "phpcompatibility/phpcompatibility-wp:*"
+          composer global config bin-dir --absolute --quiet >> "$GITHUB_PATH"
+
+      - name: Show installed standards
+        run: phpcs -i
+
+      - name: Run PHPCS
+        run: phpcs --standard=.phpcs.xml.dist --report-full --report-summary
+
+  plugin-check:
+    name: WordPress Plugin Check
+    runs-on: ubuntu-latest
+    # Not every finding is fixed yet: report, but do not fail the workflow.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build distributable copy (.distignore applied)
+        run: |
+          mkdir -p dist
+          rsync -rc --exclude-from=.distignore --exclude=/dist ./ dist/social-chat-buttons/
+          echo "Files in the build:"
+          (cd dist/social-chat-buttons && find . -type f | sort)
+          test -f dist/social-chat-buttons/wpscb.php
+          test -f dist/social-chat-buttons/readme.txt
+          test ! -e dist/social-chat-buttons/screenshots
+
+      - name: Run Plugin Check
+        uses: wordpress/plugin-check-action@v1
+        with:
+          build-dir: './dist/social-chat-buttons'
+
+  js:
+    name: JavaScript syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      # Node detects ES module syntax automatically (worker.js uses `export default`).
+      - name: node --check
+        run: |
+          shopt -s nullglob
+          status=0
+          for f in assets/js/*.js cloudflare/telegram-relay/worker.js; do
+            echo "node --check $f"
+            node --check "$f" || status=1
+          done
+          exit $status

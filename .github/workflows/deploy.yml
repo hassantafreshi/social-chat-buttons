@@ -1,0 +1,135 @@
+name: Deploy to WordPress.org
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: 'Dry run: build and check out SVN, but do not commit to WordPress.org or create a release'
+        type: boolean
+        default: true
+
+# Never run two deploys at the same time (SVN commits would race).
+concurrency:
+  group: deploy-wordpress-org
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy social-chat-buttons
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the GitHub release
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify versions (tag, Version header, Stable tag, WPSCB_VERSION)
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          DRY_RUN_INPUT: ${{ inputs.dry-run }}
+        run: |
+          set -euo pipefail
+
+          header=$(tr -d '\r' < wpscb.php | sed -n -E 's/^[[:space:]*#@]*Version:[[:space:]]*([^[:space:]]+).*/\1/p' | head -n1)
+          stable=$(tr -d '\r' < readme.txt | sed -n -E 's/^Stable tag:[[:space:]]*([^[:space:]]+).*/\1/p' | head -n1)
+          constant=$(tr -d '\r' < wpscb.php | sed -n -E "s/.*define\([[:space:]]*['\"]WPSCB_VERSION['\"][[:space:]]*,[[:space:]]*['\"]([^'\"]+)['\"].*/\1/p" | head -n1)
+
+          dry_run=false
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$DRY_RUN_INPUT" = "true" ]; then
+            dry_run=true
+          fi
+
+          if [ "$REF_TYPE" = "tag" ]; then
+            expected="${REF_NAME#v}"
+            source="tag $REF_NAME"
+          elif [ "$dry_run" = "true" ]; then
+            expected="$header"
+            source="Version header (dry run on branch $REF_NAME)"
+          else
+            echo "::error::A real deploy must run on a tag (v1.2.3). Push a tag, or choose a tag in 'Use workflow from', or enable dry-run."
+            exit 1
+          fi
+
+          echo "Expected version ($source): $expected"
+          echo "  wpscb.php  Version:       ${header:-<missing>}"
+          echo "  readme.txt Stable tag:    ${stable:-<missing>}"
+          echo "  wpscb.php  WPSCB_VERSION: ${constant:-<missing>}"
+
+          fail=0
+          if [ -z "$expected" ]; then
+            echo "::error::Could not determine the version to deploy."; fail=1
+          fi
+          if [ "$header" != "$expected" ]; then
+            echo "::error file=wpscb.php::'Version:' header is '${header:-<missing>}' but expected '$expected'."; fail=1
+          fi
+          if [ "$stable" != "$expected" ]; then
+            echo "::error file=readme.txt::'Stable tag:' is '${stable:-<missing>}' but expected '$expected'."; fail=1
+          fi
+          if [ "$constant" != "$expected" ]; then
+            echo "::error file=wpscb.php::WPSCB_VERSION constant is '${constant:-<missing>}' but expected '$expected'."; fail=1
+          fi
+          if [ "$fail" -ne 0 ]; then
+            echo "Version mismatch: update the Version header, Stable tag and WPSCB_VERSION together, then re-tag."
+            exit 1
+          fi
+
+          echo "All versions match: $expected"
+          echo "version=$expected" >> "$GITHUB_OUTPUT"
+          echo "dry_run=$dry_run" >> "$GITHUB_OUTPUT"
+
+      # WordPress.org page assets (banners, icons, screenshots) live in screenshots/ in the repo.
+      # Copy them into .wordpress-org/ at runtime only; the repository layout is not changed.
+      - name: Prepare WordPress.org assets
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mkdir -p .wordpress-org
+          files=(screenshots/banner-*.{png,jpg,jpeg,gif} screenshots/icon-*.{png,jpg,jpeg,gif,svg} screenshots/screenshot-*.{png,jpg,jpeg,gif})
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::warning::No banner/icon/screenshot files found in screenshots/."
+          else
+            cp -v "${files[@]}" .wordpress-org/
+          fi
+
+      # ubuntu-24.04 runners do not ship Subversion.
+      - name: Install Subversion
+        run: sudo apt-get update -q && sudo apt-get install -y -q subversion
+
+      - name: Deploy to WordPress.org SVN
+        id: deploy
+        uses: 10up/action-wordpress-plugin-deploy@stable
+        with:
+          generate-zip: true
+          dry-run: ${{ steps.version.outputs.dry_run }}
+        env:
+          # SVN_PASSWORD is the separate "SVN password" from your WordPress.org profile
+          # (Account & Security -> Subversion), NOT your WordPress.org login password.
+          SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+          SLUG: social-chat-buttons
+          VERSION: ${{ steps.version.outputs.version }}
+          ASSETS_DIR: .wordpress-org
+
+      - name: Upload zip as workflow artifact
+        if: always() && steps.deploy.outputs.zip-path != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: social-chat-buttons-${{ steps.version.outputs.version }}
+          path: ${{ steps.deploy.outputs.zip-path }}
+          if-no-files-found: warn
+
+      - name: Create GitHub release
+        if: github.ref_type == 'tag' && steps.version.outputs.dry_run != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.deploy.outputs.zip-path }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true

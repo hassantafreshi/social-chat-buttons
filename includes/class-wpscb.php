@@ -223,7 +223,7 @@ class WPSCB {
             // Advanced
             'auto_dark_mode'         => 0,               // 0=off, 1=auto dark mode (8 PM - 7 AM)
             'hide_mobile'            => 0,               // 0=show on mobile, 1=hide
-            'hide_copyright'         => 0,               // 0=show, 1=hide (premium)
+            'hide_copyright'         => 1,               // 1=hide (default), 0=show credit link + schema (opt-in, WP.org guideline 10)
             'responsive_scale'       => 1,               // 0=fixed, 1=responsive
             // Display rules
             'display_scope'          => 'all',            // 'all', 'pages', or 'categories'

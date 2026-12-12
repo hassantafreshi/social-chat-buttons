@@ -117,3 +117,80 @@
 @media (max-width: 480px) {
   .wpscb-popup { width:calc(100vw - 48px); max-width:var(--wpscb-popup-width); }
 }
+
+/* Accessibility ------------------------------------------------------------ */
+.wpscb-popup-close {
+  min-width:32px; min-height:32px; display:inline-flex; align-items:center; justify-content:center; border-radius:8px;
+}
+.wpscb-fab:focus-visible, .wpscb-popup-close:focus-visible, .wpscb-contact-item:focus-visible,
+.wpscb-direct-icon:focus-visible, .wpscb-chat-start:focus-visible {
+  outline:2px solid var(--wpscb-button-color); outline-offset:2px;
+}
+.wpscb-popup-close:focus-visible { outline-color:currentColor; }
+.wpscb-direct-icon:focus-visible::after { opacity:1; }
+.wpscb-contact-info { min-width:0; text-align:start; }
+.wpscb-popup-header > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wpscb-popup-header { gap:8px; }
+
+/* Live chat: "Chat with us" card (popup mode) ----------------------------------- */
+.wpscb-chat-start {
+  display:flex; align-items:center; gap:12px; width:100%; margin:0; padding:12px;
+  border:2px solid var(--wpscb-button-color); border-radius:14px; cursor:pointer;
+  background:var(--wpscb-contact-bg, #f8f9fa); color:var(--wpscb-popup-text);
+  font:inherit; text-align:start; transition:background .15s, transform .15s;
+}
+.wpscb-chat-start:hover { background:var(--wpscb-contact-hover, #e2e8f0); transform:translateY(-2px); }
+.wpscb-chat-start-icon {
+  flex-shrink:0; width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+  background:var(--wpscb-button-color); color:var(--wpscb-button-text-color);
+}
+.wpscb-chat-start-icon svg { width:20px; height:20px; }
+.wpscb-chat-start-text { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.wpscb-chat-start-title { font-weight:600; font-size:14px; color:var(--wpscb-popup-text); }
+.wpscb-chat-start-sub { font-size:12px; color:var(--wpscb-popup-label); }
+.wpscb-chat-start-chevron { flex-shrink:0; display:flex; color:var(--wpscb-popup-label); }
+[dir="rtl"] .wpscb-chat-start-chevron svg { transform:scaleX(-1); }
+.wpscb-chat-start.wpscb-is-loading .wpscb-chat-start-icon { animation:wpscb-pulse 1s infinite ease-in-out; }
+@keyframes wpscb-pulse { 50% { opacity:.55; } }
+
+.wpscb-popup-divider {
+  display:flex; align-items:center; gap:8px; margin:4px 0;
+  font-size:11px; letter-spacing:.04em; text-transform:uppercase; color:var(--wpscb-popup-label);
+}
+.wpscb-popup-divider::before, .wpscb-popup-divider::after {
+  content:""; flex:1; height:1px; background:currentColor; opacity:.3;
+}
+
+/* Live chat: container that replaces the popup body / direct-mode panel */
+.wpscb-chat-host[hidden] { display:none !important; }
+.wpscb-chat-host { display:flex; flex-direction:column; min-height:0; }
+.wpscb-popup.wpscb-popup--chat {
+  max-height:none; width:min(max(var(--wpscb-popup-width), 360px), calc(100vw - 48px));
+}
+.wpscb-popup.wpscb-popup--chat > :not(.wpscb-chat-host) { display:none !important; }
+
+/* Direct mode chat icon */
+.wpscb-direct-icon.wpscb-direct-chat {
+  border:0; padding:0; margin:0; font:inherit;
+  background:var(--wpscb-button-color); color:var(--wpscb-button-text-color);
+  box-shadow:0 4px 12px rgba(0,0,0,.18);
+}
+.wpscb-direct-icon.wpscb-direct-chat svg {
+  width:var(--wpscb-button-icon-size) !important; height:var(--wpscb-button-icon-size) !important;
+}
+.wpscb-direct-chat.wpscb-is-loading { animation:wpscb-pulse 1s infinite ease-in-out; }
+
+/* Unread badge on the FAB (top-right corner; FAB side is physical, set by the position setting) */
+.wpscb-fab-badge {
+  position:absolute; top:-6px; right:-6px; z-index:2; pointer-events:none;
+  min-width:20px; height:20px; padding:0 6px; border-radius:10px;
+  background:#ef4444; color:#fff; font:600 11px/20px system-ui, -apple-system, "Segoe UI", sans-serif; text-align:center;
+  box-shadow:0 0 0 2px var(--wpscb-popup-bg, #fff);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #wpscb-widget-root *, #wpscb-widget-root *::before, #wpscb-widget-root *::after {
+    animation:none !important; transition:none !important;
+  }
+  .wpscb-fab:hover, .wpscb-contact-item:hover, .wpscb-chat-start:hover, .wpscb-direct-icon:hover { transform:none; }
+}
