@@ -1,0 +1,56 @@
+<?xml version="1.0"?>
+<ruleset name="Social Chat Buttons">
+	<description>Coding standards for the Social Chat Buttons plugin.</description>
+
+	<!-- What to scan. -->
+	<file>.</file>
+	<exclude-pattern>/dev/*</exclude-pattern>
+	<exclude-pattern>/tests/*</exclude-pattern>
+	<exclude-pattern>/cloudflare/*</exclude-pattern>
+	<exclude-pattern>/vendor/*</exclude-pattern>
+	<exclude-pattern>/node_modules/*</exclude-pattern>
+	<exclude-pattern>/dist/*</exclude-pattern>
+	<exclude-pattern>/lang/*</exclude-pattern>
+
+	<arg name="extensions" value="php"/>
+	<arg name="basepath" value="."/>
+	<arg name="colors"/>
+	<arg name="parallel" value="8"/>
+	<arg value="sp"/>
+
+	<!-- PHP 7.4+ (matches "Requires PHP: 7.4"). -->
+	<config name="testVersion" value="7.4-"/>
+	<rule ref="PHPCompatibilityWP"/>
+
+	<!-- Minimum WordPress version (matches "Requires at least: 5.6"). -->
+	<config name="minimum_wp_version" value="5.6"/>
+
+	<!-- WordPress-Extra (Core + extra best practices). WordPress-Docs is intentionally not included. -->
+	<rule ref="WordPress-Extra"/>
+
+	<rule ref="WordPress.WP.I18n">
+		<properties>
+			<property name="text_domain" type="array">
+				<element value="social-chat-buttons"/>
+			</property>
+		</properties>
+	</rule>
+
+	<!-- Registered in WPSCB_Chat::add_capabilities(). -->
+	<rule ref="WordPress.WP.Capabilities">
+		<properties>
+			<property name="custom_capabilities" type="array">
+				<element value="wpscb_answer_chats"/>
+			</property>
+		</properties>
+	</rule>
+
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
+		<properties>
+			<property name="prefixes" type="array">
+				<element value="wpscb"/>
+				<element value="WPSCB"/>
+			</property>
+		</properties>
+	</rule>
+</ruleset>

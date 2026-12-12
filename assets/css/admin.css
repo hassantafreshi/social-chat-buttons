@@ -237,8 +237,8 @@ body.rtl .wpscb-dropdown { direction:rtl; }
 
 /* Settings tabs */
 .wpscb-tabs { display:flex; gap:4px; border-bottom:1px solid var(--wpscb-outline); overflow-x:auto; -webkit-overflow-scrolling:touch; }
-.wpscb-tab { background:none; border:none; padding:10px 4px; margin:0 14px -1px 0; font-size:14px; font-weight:600; color:#64748b; cursor:pointer; border-bottom:2px solid transparent; white-space:nowrap; transition:color .15s, border-color .15s; }
-.wpscb-tab:last-child { margin-right:0; }
+.wpscb-tab { background:none; border:none; padding:10px 4px; margin:0; margin-block-end:-1px; margin-inline-end:14px; font-size:14px; font-weight:600; color:#64748b; cursor:pointer; border-bottom:2px solid transparent; white-space:nowrap; transition:color .15s, border-color .15s; }
+.wpscb-tab:last-child { margin-inline-end:0; }
 .wpscb-tab:hover { color:#1e293b; }
 .wpscb-tab:focus-visible { outline:2px solid var(--wpscb-primary); outline-offset:2px; border-radius:4px; }
 .wpscb-tab.active { color:var(--wpscb-primary); border-bottom-color:var(--wpscb-primary); }
