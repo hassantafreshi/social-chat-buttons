@@ -16,6 +16,10 @@
 /dev
 /tests
 /cloudflare
+/addons
+/bin
+/.keys
+.wrangler
 node_modules
 /vendor
 composer.json
