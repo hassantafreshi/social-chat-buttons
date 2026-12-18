@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Social Chat Buttons
  * Plugin URI:  https://whitestudio.team/plugins/social-chat-buttons/
- * Description: Add a beautiful floating chat widget to connect with visitors through WhatsApp, Telegram, Instagram, and 15+ social networks — plus free in-site live chat answered from Telegram or your WordPress dashboard, with agent schedules.
+ * Description: Add a beautiful floating chat widget to connect with visitors through WhatsApp, Telegram, Instagram, and 15+ social networks — plus free in-site live chat answered from your WordPress dashboard (or from Telegram with the free add-on), with agent schedules.
  * Version:     2.0.0
  * Requires at least: 5.6
  * Requires PHP: 7.4
@@ -26,6 +26,12 @@ define( 'WPSCB_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'WPSCB_OPTION_CONTACTS', 'wpscb_contacts' );
 define( 'WPSCB_OPTION_SETTINGS', 'wpscb_settings' );
 define( 'WPSCB_OPTION_VERSION', 'wpscb_installed_version' );
+
+// Add-on registry (Cloudflare). Core only links to it and never downloads from it; a site owner
+// may override it in wp-config.php (e.g. for local testing). The Add-on Manager uses the same default.
+if ( ! defined( 'WPSCB_ADDONS_URL' ) ) {
+	define( 'WPSCB_ADDONS_URL', 'https://addons.whitestudio.team/v1/' );
+}
 
 // Autoload core classes.
 require_once WPSCB_PLUGIN_DIR . 'includes/class-wpscb.php';

@@ -1,0 +1,205 @@
+/* Social Chat Buttons – Add-on Manager tab. Logical properties keep it correct in RTL. */
+
+.wpscb-am {
+	max-width: 960px;
+}
+
+.wpscb-am-title {
+	margin-block: 0 12px;
+	font-size: 1.3em;
+}
+
+.wpscb-am-status {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 12px 24px;
+	margin-block-end: 16px;
+}
+
+.wpscb-am-facts-box {
+	flex: 1 1 320px;
+	min-width: 0;
+}
+
+.wpscb-am-facts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 24px;
+	margin: 0;
+	flex: 1 1 320px;
+	min-width: 0;
+}
+
+.wpscb-am-fact {
+	min-width: 0;
+}
+
+.wpscb-am-fact dt {
+	font-weight: 600;
+	margin: 0 0 2px;
+}
+
+.wpscb-am-fact dd {
+	margin: 0;
+	min-width: 0;
+}
+
+.wpscb-am-url {
+	display: inline-block;
+	max-width: 100%;
+	overflow-wrap: anywhere;
+	word-break: break-all;
+	unicode-bidi: isolate;
+}
+
+.wpscb-am-actions {
+	flex: 0 0 auto;
+}
+
+.wpscb-am-notices {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	flex: 1 1 100%;
+	min-width: 0;
+}
+
+.wpscb-am-notices:empty {
+	display: none;
+}
+
+.wpscb-am-notice {
+	margin: 0;
+}
+
+/* Busy buttons stay focusable (aria-disabled instead of disabled). */
+.wpscb-am .button[aria-disabled="true"] {
+	opacity: 0.65;
+	cursor: default;
+}
+
+.wpscb-am-table {
+	border-collapse: collapse;
+}
+
+.wpscb-am-table th,
+.wpscb-am-table td {
+	text-align: start;
+	vertical-align: middle;
+}
+
+.wpscb-am-col-action {
+	white-space: nowrap;
+}
+
+.wpscb-am-name strong {
+	display: block;
+}
+
+.wpscb-am-desc,
+.wpscb-am-req {
+	display: block;
+	margin-block-start: 2px;
+	color: #50575e;
+	font-size: 12px;
+}
+
+.wpscb-am-req {
+	color: #b32d2e;
+}
+
+.wpscb-am-muted {
+	color: #646970;
+}
+
+.wpscb-am-pill.is-ok {
+	background: #edfaef;
+	color: #00632b;
+}
+
+.wpscb-am-pill.is-warning {
+	background: #fcf9e8;
+	color: #6e4e00;
+}
+
+.wpscb-am-pill.is-muted {
+	background: #f0f0f1;
+	color: #50575e;
+}
+
+.wpscb-am-sr {
+	position: absolute !important;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}
+
+/* Cards on narrow screens (down to 360px). */
+@media (max-width: 782px) {
+	.wpscb-am-table,
+	.wpscb-am-table tbody,
+	.wpscb-am-table tr,
+	.wpscb-am-table td {
+		display: block;
+		width: 100%;
+		box-sizing: border-box;
+	}
+
+	.wpscb-am-table thead {
+		display: none;
+	}
+
+	.wpscb-am-table {
+		border: 0;
+		background: transparent;
+		box-shadow: none;
+	}
+
+	.wpscb-am-table tr {
+		margin-block-end: 12px;
+		padding: 8px 12px;
+		border: 1px solid #c3c4c7;
+		border-radius: 4px;
+		background: #fff;
+	}
+
+	.wpscb-am-table td {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		align-items: center;
+		gap: 4px 12px;
+		padding: 6px 0;
+		border: 0;
+	}
+
+	.wpscb-am-table td::before {
+		content: attr(data-label);
+		font-weight: 600;
+		color: #1d2327;
+	}
+
+	.wpscb-am-table td.wpscb-am-col-name {
+		display: block;
+	}
+
+	.wpscb-am-table td.wpscb-am-col-name::before {
+		content: none;
+	}
+
+	.wpscb-am-col-action {
+		white-space: normal;
+	}
+
+	.wpscb-am-col-action .button {
+		max-width: 100%;
+		white-space: normal;
+		text-align: center;
+	}
+}

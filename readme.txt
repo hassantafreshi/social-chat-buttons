@@ -1,6 +1,6 @@
 === Social Chat Buttons ===
 Contributors: hassantafreshi,whitestudio,presskopp,tobifjellner,psmits1567,fakhriaz,fxbenard,emre,pedromendonca,rbilohash,pandanb,irinashl,nekojonez
-Tags: social, chat, whatsapp, telegram, customer service, floating button, speed dial, direct icons, social media widget, live chat, contact button
+Tags: live chat, whatsapp, telegram, chat button, contact button
 Stable tag: 2.0.0
 Requires at least: 5.6
 Tested up to: 7.2
@@ -22,14 +22,14 @@ A comprehensive and free social media chat widget for WordPress with multi-netwo
 
 **🗨️ NEW in 2.0: Free In-Site Live Chat (Add-on, included)**
 * Visitors chat **inside your website** — no app needed
-* Your team answers from **Telegram** (a group with one topic per visitor, or a private chat with your bot) or from the **WordPress Inbox**
+* Your team answers from the **WordPress Inbox** — or from **Telegram** (a group with one topic per visitor, or a private chat with your bot) with the free, optional Telegram add-on
 * **Agents & schedules** — weekly hours per agent, own timezone, holidays and exceptions, "who's online now"
 * **Routing** — everyone on duty sees the chat and the first to claim it gets it, or round-robin
 * **Offline mode** — visitors leave a message and get the reply by email
 * **No-reply fallback** — after a few minutes, offer "Continue on WhatsApp" (with a reference number) or email
 * Works with page caching, lazy-loads only when a visitor opens the chat, RTL ready
 * GDPR tools: consent checkbox, retention period, personal data export & erase
-* All add-ons ship inside the plugin and are switched on in **Social Chat Buttons → Add-ons**
+* Bundled add-ons are switched on in **Social Chat Buttons → Add-ons**; optional add-ons such as Telegram are separate free plugins you download and install yourself
 
 **💬 Multi-Network Support**
 * WhatsApp Business & Personal
@@ -129,7 +129,8 @@ A comprehensive and free social media chat widget for WordPress with multi-netwo
 2. Click **Panel** to add your social media contacts
 3. Configure appearance in **Settings**
 4. Your chat widget will appear on your website!
-5. Optional: open **Add-ons**, turn on **Live Chat** and **Telegram**, and follow the 3-step Telegram wizard
+5. Optional: open **Add-ons** and turn on **Live Chat**
+6. Optional: to answer from Telegram, download the free Telegram add-on from **Add-ons**, upload it in **Plugins → Add New → Upload Plugin**, activate it and follow the 3-step Telegram wizard
 
 == Frequently Asked Questions ==
 
@@ -161,11 +162,14 @@ Yes! The plugin is fully internationalized. You can easily translate it to any l
 = How many contacts can I add? =
 Unlimited! Add as many social media contacts as you need for different departments or purposes.
 
+= What are add-ons and where do they come from? =
+Live Chat, Email and WhatsApp hand-off ship inside this plugin; you only switch them on in **Social Chat Buttons → Add-ons**. Optional add-ons such as **Telegram** are separate free plugins. They are downloaded from addons.whitestudio.team (hosted on Cloudflare) and **installed by you**, in **Plugins → Add New → Upload Plugin** — this plugin never downloads, installs or updates code by itself and makes no request to that server; the Add-ons screen only links to the files. If you prefer one-click installs and updates, you can install the optional "Add-on Manager" plugin from the same place.
+
 = How does the Telegram live chat work? =
-Create a bot with @BotFather, paste its token in **Add-ons → Telegram**, then send the shown `/link` code in your support group (Topics enabled, bot is admin with "Manage topics") or in a private chat with the bot. Every website conversation becomes a topic; whatever your team writes there is shown to the visitor on your site.
+Install the free Telegram add-on (see above), then create a bot with @BotFather, paste its token in **Add-ons → Telegram**, then send the shown `/link` code in your support group (Topics enabled, bot is admin with "Manage topics") or in a private chat with the bot. Every website conversation becomes a topic; whatever your team writes there is shown to the visitor on your site.
 
 = My host cannot reach api.telegram.org. What can I do? =
-Use polling mode and set the **API base** in Telegram → Advanced to a relay you control. The plugin repository contains a small Cloudflare Worker (`cloudflare/telegram-relay`) you can deploy to your own free Cloudflare account.
+In the Telegram add-on, use polling mode and set the **API base** in Telegram → Advanced to a relay you control. The plugin repository contains a small Cloudflare Worker (`cloudflare/telegram-relay`) you can deploy to your own free Cloudflare account.
 
 = Is WhatsApp two-way chat supported? =
 WhatsApp does not offer a free API for chatting with website visitors, so the plugin offers a free hand-off instead: when nobody answers in time, the visitor can continue the same conversation on WhatsApp with one tap, with a reference number pre-filled.
@@ -184,11 +188,11 @@ No! The plugin is lightweight and optimized for performance. It loads minimal re
 
 = 2.0.0 =
 * New: free in-site **Live Chat** add-on with an Inbox in WordPress
-* New: **Telegram** add-on — answer site chats from a Telegram group (one topic per visitor) or a private chat with your bot; webhook or polling; configurable API base for relays
+* New: optional **Telegram** add-on (a separate free plugin) — answer site chats from a Telegram group (one topic per visitor) or a private chat with your bot; webhook or polling; configurable API base for relays
 * New: **Agents & Schedules** — weekly hours, per-agent timezone, exceptions/holidays, live "who's online" view, broadcast or round-robin routing
 * New: **Email** add-on — offline messages, unanswered-chat reminders, transcripts and reply emails
 * New: **WhatsApp hand-off** add-on — "Continue on WhatsApp" fallback with a reference number
-* New: **Add-ons** page — every add-on is bundled and simply switched on or off
+* New: **Add-ons** page — bundled add-ons are switched on or off; optional add-ons (such as Telegram) are distributed from addons.whitestudio.team (Cloudflare) and linked for download, then installed by you. This plugin never installs code itself
 * Change: the "By Social Chat Buttons" credit link and schema are now off by default (opt-in in Settings → Advanced)
 * Fix: version numbers are now consistent, so browsers load updated CSS/JS after an update
 * Fix: uninstall now also removes advanced settings
@@ -219,7 +223,7 @@ No! The plugin is lightweight and optimized for performance. It loads minimal re
 == Upgrade Notice ==
 
 = 2.0.0 =
-Adds free in-site live chat answered from Telegram or WordPress, with agent schedules. The front-end credit link is now off by default.
+Adds free in-site live chat answered from WordPress (or Telegram with the free add-on), with agent schedules. The front-end credit link is now off by default.
 
 = 1.0.4 =
 * Compatibility update for WordPress 7.0
@@ -245,7 +249,7 @@ Social Chat Buttons is under GPLv2! Contribute on [GitHub](https://github.com/ha
 
 == External Services ==
 
-This plugin creates direct links to third-party social media and messaging platforms when users click on chat buttons. **The plugin itself does not send any data to these services** - it simply generates URLs that users can choose to visit.
+This plugin creates direct links to third-party social media and messaging platforms when users click on chat buttons. **The plugin itself makes no remote requests at all** — not during normal use, not on activation and not on uninstall. It does not send any data to these services; it simply generates URLs that users can choose to visit.
 
 When a visitor clicks on a chat button, they will be redirected to the respective external service based on the contact information you've configured. This happens client-side in the user's browser.
 
@@ -283,12 +287,9 @@ The plugin generates links to the following third-party services (based on which
   - Reddit (https://www.reddit.com/policies/privacy-policy)
   - VK (https://vk.com/privacy)
 
-* **Telegram Bot API (Live Chat add-on, only when you connect a bot)**
-  - What: messages visitors send in the live chat, the visitor name/email they entered, the page URL and browser language are sent to Telegram so your team can read and answer them; replies from your team are fetched back.
-  - When: only after an administrator enables the Telegram add-on and connects a bot token. Requests go to `https://api.telegram.org` (or to the API base / relay URL the administrator sets).
-  - Telegram Privacy Policy: https://telegram.org/privacy — Terms of Service: https://telegram.org/tos — Bot Developer Terms: https://telegram.org/tos/bot-developers
+* **Telegram (optional add-on, not part of this plugin)** — answering chats from Telegram is provided by the separate, optional "Telegram" add-on plugin. This plugin itself makes no requests to Telegram (also not when it is uninstalled; the add-on removes its own webhook). The add-on documents the data it sends to the Telegram Bot API (and to an optional relay you deploy yourself) in its own readme.
 
-* **Optional relay (Cloudflare Workers)** — only if the administrator deploys the relay from `cloudflare/telegram-relay` on their own Cloudflare account and enters its URL. Data then passes through that Worker. Cloudflare Privacy Policy: https://www.cloudflare.com/privacypolicy/ — Terms: https://www.cloudflare.com/website-terms/
+* **Add-on registry (addons.whitestudio.team, Cloudflare)** — the Add-ons screen shows **links** to download optional add-ons from this address. This plugin makes **no** requests to it: nothing is fetched, checked or installed automatically. Your browser only contacts it when an administrator clicks a download link. Cloudflare Privacy Policy: https://www.cloudflare.com/privacypolicy/ — Terms: https://www.cloudflare.com/website-terms/
 
 **Important Notes:**
 
@@ -298,13 +299,13 @@ The plugin generates links to the following third-party services (based on which
 
 3. **User consent**: When users click a chat button, they are consciously choosing to open that platform and are subject to that platform's privacy policy and terms of service.
 
-4. **Local storage only**: All plugin settings and contact information are stored only in your WordPress database. Nothing is transmitted to external servers except when users click the chat buttons, or when an administrator connects the Telegram add-on (see above).
+4. **Local storage only**: All plugin settings and contact information are stored only in your WordPress database. Nothing is transmitted to external servers except when users click the chat buttons. Optional add-ons you install yourself (such as Telegram) document their own services.
 
 == Privacy Policy ==
 
 The chat buttons do not collect, store, or transmit any personal data from your website visitors.
 
-**Live Chat add-on (off by default):** when enabled, the plugin stores the messages a visitor sends, the optional name and email they enter, the page URL, browser language and a salted one-way hash of their IP address (for abuse protection) in your WordPress database. A random chat identifier is kept in the visitor's browser (localStorage). If you connect Telegram, messages are forwarded to Telegram (see External Services). Conversations are deleted automatically after the retention period you choose (default 180 days), and the plugin registers WordPress personal-data export and erase tools plus suggested privacy-policy text.
+**Live Chat add-on (off by default):** when enabled, the plugin stores the messages a visitor sends, the optional name and email they enter, the page URL, browser language and a salted one-way hash of their IP address (for abuse protection) in your WordPress database. A random chat identifier is kept in the visitor's browser (localStorage). If you install the optional Telegram add-on and connect a bot, messages are forwarded to Telegram (see that add-on's readme). Conversations are deleted automatically after the retention period you choose (default 180 days), and the plugin registers WordPress personal-data export and erase tools plus suggested privacy-policy text.
 
 **GDPR Compliance:**
 

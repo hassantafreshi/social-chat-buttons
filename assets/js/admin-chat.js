@@ -4,7 +4,10 @@
  * Three vanilla-DOM apps mounted according to WPSCB_CHAT_ADMIN.page:
  *   - inbox  → #wpscb-inbox-app   (conversations + reply)
  *   - agents → #wpscb-agents-app  (agents, weekly schedules, presence, coverage heatmap)
- *   - addons → #wpscb-addons-app  (modules, live chat settings, Telegram wizard, email)
+ *   - addons → #wpscb-addons-app  (add-ons catalog, live chat settings, email, tabs from add-ons)
+ *
+ * Add-ons extend the Add-ons screen through window.WPSCB_CHAT_ADMIN_TABS and use the helpers in
+ * window.WPSCB_CHAT_ADMIN_KIT (see docs/addons-distribution.md, "Admin JS extension API").
  *
  * REST contract: docs/live-chat-architecture.md (namespace wpscb/v1).
  * Dependencies: wp-api-fetch, wp-i18n (wp.media optional, for agent photos).
@@ -33,6 +36,8 @@
 	var LOCALE = String( document.documentElement.lang || 'en' ).replace( '_', '-' );
 	var ADMIN_URL = CFG.adminUrl || '';
 	var ADDONS_URL = CFG.addonsUrl || ( ADMIN_URL + 'admin.php?page=wpscb_addons' );
+	// Telegram is an add-on: its agent fields are only shown when it registered its module.
+	var TG_AVAILABLE = !! CFG.telegramAvailable;
 
 	var DAYS = [ 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun' ];
 
@@ -446,7 +451,7 @@
 		if ( opts.className ) {
 			cls.push( opts.className );
 		}
-		return h(
+		var btn = h(
 			'button',
 			{
 				type: opts.type || 'button',
@@ -454,28 +459,57 @@
 				disabled: opts.disabled,
 				'aria-label': opts.ariaLabel,
 				title: opts.title,
-				on: opts.onClick ? { click: opts.onClick } : null,
+				on: {
+					click: function ( e ) {
+						// A busy button stays focusable (see setBusy) but does nothing, which also
+						// cancels the form submit of a busy submit button.
+						if ( isBusy( btn ) ) {
+							e.preventDefault();
+							e.stopImmediatePropagation();
+							return;
+						}
+						if ( opts.onClick ) {
+							opts.onClick.call( btn, e );
+						}
+					},
+				},
 			},
 			label
 		);
+		return btn;
 	}
 
+	function isBusy( el ) {
+		return !! ( el && el.dataset && el.dataset.busy === '1' );
+	}
+
+	/**
+	 * Show a busy state on a button while a request runs. The button is NOT disabled, so keyboard
+	 * focus stays on it; it is marked aria-disabled/aria-busy and clicks are ignored until done.
+	 */
 	function setBusy( btn, busy, busyLabel ) {
 		if ( ! btn ) {
 			return;
 		}
 		if ( busy ) {
-			btn.dataset.label = btn.textContent;
-			btn.disabled = true;
+			if ( ! isBusy( btn ) ) {
+				btn.dataset.label = btn.textContent;
+			}
+			btn.dataset.busy = '1';
+			btn.classList.add( 'is-busy' );
+			btn.setAttribute( 'aria-disabled', 'true' );
 			btn.setAttribute( 'aria-busy', 'true' );
 			if ( busyLabel ) {
 				btn.textContent = busyLabel;
 			}
 		} else {
-			btn.disabled = false;
+			delete btn.dataset.busy;
+			btn.classList.remove( 'is-busy' );
+			btn.removeAttribute( 'aria-disabled' );
 			btn.removeAttribute( 'aria-busy' );
 			if ( btn.dataset.label ) {
 				btn.textContent = btn.dataset.label;
+				delete btn.dataset.label;
 			}
 		}
 	}
@@ -578,7 +612,7 @@
 	var toastRegion = null;
 	function toast( message, variant ) {
 		if ( ! toastRegion ) {
-			toastRegion = h( 'div', { class: 'wpscb-chat-admin wpscb-chat-toasts', 'aria-live': 'polite', 'aria-atomic': 'false' } );
+			toastRegion = h( 'div', { class: 'wpscb-chat-admin wpscb-chat-toasts', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'false' } );
 			document.body.appendChild( toastRegion );
 		}
 		var t = h(
@@ -768,7 +802,8 @@
 		var panels = {};
 		var tabs = {};
 		var wrap = h( 'div', { class: 'wpscb-chat-tabs-wrap' }, list );
-		defs.forEach( function ( d ) {
+		defs = defs.slice();
+		function addTab( d ) {
 			var tabId = uid( 'wpscb-tab' );
 			var panelId = uid( 'wpscb-panel' );
 			var tab = h( 'button', {
@@ -792,7 +827,8 @@
 			panels[ d.key ] = panel;
 			list.appendChild( tab );
 			wrap.appendChild( panel );
-		} );
+		}
+		defs.forEach( addTab );
 
 		list.addEventListener( 'keydown', function ( e ) {
 			var keys = defs.map( function ( d ) {
@@ -819,6 +855,34 @@
 			tabs[ keys[ next ] ].focus();
 		} );
 
+		/** Keep the selected tab visible when the tab bar scrolls sideways (phone width). */
+		function revealTab( tab ) {
+			function run() {
+				if ( ! tab || ! document.documentElement.contains( tab ) ) {
+					return;
+				}
+				if ( 'scrollBehavior' in document.documentElement.style ) {
+					tab.scrollIntoView( { block: 'nearest', inline: 'nearest' } );
+					return;
+				}
+				// Older browsers: scrollIntoView( options ) would be read as "align to top", so scroll the bar only.
+				var start = tab.offsetLeft - list.offsetLeft;
+				if ( start < list.scrollLeft ) {
+					list.scrollLeft = start;
+				} else if ( start + tab.offsetWidth > list.scrollLeft + list.clientWidth ) {
+					list.scrollLeft = start + tab.offsetWidth - list.clientWidth;
+				}
+			}
+			// The initial selection happens before the tab bar is in the page: wait for it.
+			if ( tab && document.documentElement.contains( tab ) ) {
+				run();
+			} else if ( window.requestAnimationFrame ) {
+				window.requestAnimationFrame( run );
+			} else {
+				setTimeout( run, 0 );
+			}
+		}
+
 		var current = null;
 		function select( key, user, silent ) {
 			if ( ! tabs[ key ] ) {
@@ -831,6 +895,7 @@
 				tabs[ k ].setAttribute( 'tabindex', on ? '0' : '-1' );
 				panels[ k ].classList.toggle( 'active', on );
 			} );
+			revealTab( tabs[ key ] );
 			var prev = current;
 			current = key;
 			if ( onChange && ! silent ) {
@@ -839,7 +904,26 @@
 		}
 
 		select( initial, false, true );
-		return { el: wrap, panels: panels, select: select, current: function () { return current; } };
+		return {
+			el: wrap,
+			panels: panels,
+			select: select,
+			current: function () {
+				return current;
+			},
+			has: function ( key ) {
+				return !! tabs[ key ];
+			},
+			/** Add a tab after start-up (e.g. pushed late by an add-on). Returns false for duplicates. */
+			add: function ( d ) {
+				if ( ! d || ! d.key || tabs[ d.key ] ) {
+					return false;
+				}
+				defs.push( d );
+				addTab( d );
+				return true;
+			},
+		};
 	}
 
 	/* ---------- Schedules ---------- */
@@ -1284,11 +1368,17 @@
 						listEl,
 						emptyState(
 							__( 'No conversations yet', 'social-chat-buttons' ),
-							fmt(
-								/* translators: %s: link to the Add-ons admin page. */
-								__( 'No conversations yet — connect Telegram on the %s or answer here.', 'social-chat-buttons' ),
-								link
-							)
+							TG_AVAILABLE
+								? fmt(
+										/* translators: %s: link to the Add-ons admin page. */
+										__( 'No conversations yet — connect Telegram on the %s or answer here.', 'social-chat-buttons' ),
+										link
+								  )
+								: fmt(
+										/* translators: %s: link to the Add-ons admin page. */
+										__( 'New chats appear here and you answer them right here. More channels are available on the %s.', 'social-chat-buttons' ),
+										link
+								  )
 						)
 					);
 				} else {
@@ -1971,7 +2061,15 @@
 			var offline = p.offline || [];
 			var onlineList = h( 'ul', { class: 'wpscb-presence-list', role: 'list' } );
 			if ( ! online.length ) {
-				onlineList.appendChild( h( 'li', { class: 'wpscb-presence-none', text: __( 'Nobody is online right now.', 'social-chat-buttons' ) } ) );
+				var noAgents = ! offline.length && ! ( state.agents && state.agents.length );
+				onlineList.appendChild(
+					h( 'li', {
+						class: 'wpscb-presence-none',
+						text: noAgents
+							? __( 'No agents yet, so the chat shows as online all the time.', 'social-chat-buttons' )
+							: __( 'Nobody is online right now.', 'social-chat-buttons' ),
+					} )
+				);
 			}
 			online.forEach( function ( a ) {
 				onlineList.appendChild(
@@ -2064,7 +2162,7 @@
 					gridEl,
 					emptyState(
 						__( 'No agents yet', 'social-chat-buttons' ),
-						__( 'Add the people who answer chats, with their weekly hours. Visitors see the chat as online only while at least one active agent is scheduled.', 'social-chat-buttons' ),
+						__( 'Add the people who answer chats, with their weekly hours. Until you add an agent, the chat always shows as online; after that, visitors see it as online only while at least one active agent is scheduled.', 'social-chat-buttons' ),
 						button( __( '+ Add agent', 'social-chat-buttons' ), {
 							onClick: function () {
 								openAgentModal( null );
@@ -2226,15 +2324,17 @@
 					'ul',
 					{ class: 'wpscb-agent-facts', role: 'list' },
 					h( 'li', null, h( 'span', { class: 'wpscb-fact-label', text: __( 'Timezone', 'social-chat-buttons' ) } ), h( 'span', { text: a.timezone || SITE_TZ } ) ),
-					h(
-						'li',
-						null,
-						h( 'span', { class: 'wpscb-fact-label', text: __( 'Telegram', 'social-chat-buttons' ) } ),
-						a.telegram_username
-							? h( 'span', { dir: 'ltr', text: '@' + a.telegram_username } )
-							: h( 'span', { class: 'wpscb-muted', text: __( 'not set', 'social-chat-buttons' ) } ),
-						a.telegram_user_id ? pill( __( 'linked', 'social-chat-buttons' ), 'ok' ) : null
-					)
+					TG_AVAILABLE
+						? h(
+								'li',
+								null,
+								h( 'span', { class: 'wpscb-fact-label', text: __( 'Telegram', 'social-chat-buttons' ) } ),
+								a.telegram_username
+									? h( 'span', { dir: 'ltr', text: '@' + a.telegram_username } )
+									: h( 'span', { class: 'wpscb-muted', text: __( 'not set', 'social-chat-buttons' ) } ),
+								a.telegram_user_id ? pill( __( 'linked', 'social-chat-buttons' ), 'ok' ) : null
+						  )
+						: null
 				),
 				deps.length
 					? h(
@@ -2669,16 +2769,19 @@
 					h( 'div', { class: 'wpscb-photo-row' }, photoPreview, pickPhotoBtn, removePhotoBtn ),
 					h( 'p', { class: 'wpscb-help', text: __( 'Shown to visitors in the chat header while this agent is online.', 'social-chat-buttons' ) } )
 				),
-				h(
-					'div',
-					{ class: 'wpscb-form-grid' },
-					field( __( 'Telegram username', 'social-chat-buttons' ), tgUserIn, __( 'Used to @mention the agent in the Telegram support chat.', 'social-chat-buttons' ) ),
-					field(
-						__( 'Telegram user ID', 'social-chat-buttons' ),
-						tgIdIn,
-						__( 'Optional. The bot fills this in automatically when this person writes in the support chat, so you can usually leave it empty.', 'social-chat-buttons' )
-					)
-				),
+				// Telegram fields are kept in the data model but only shown when the Telegram add-on is active.
+				TG_AVAILABLE
+					? h(
+							'div',
+							{ class: 'wpscb-form-grid' },
+							field( __( 'Telegram username', 'social-chat-buttons' ), tgUserIn, __( 'Used to @mention the agent in the Telegram support chat.', 'social-chat-buttons' ) ),
+							field(
+								__( 'Telegram user ID', 'social-chat-buttons' ),
+								tgIdIn,
+								__( 'Optional. The bot fills this in automatically when this person writes in the support chat, so you can usually leave it empty.', 'social-chat-buttons' )
+							)
+					  )
+					: null,
 				h(
 					'div',
 					{ class: 'wpscb-form-grid' },
@@ -2732,6 +2835,9 @@
 			}
 
 			function save() {
+				if ( isBusy( saveBtn ) ) {
+					return;
+				}
 				var errors = [];
 				[ nameIn, emailIn, userIn, tgIdIn ].forEach( function ( el ) {
 					el.removeAttribute( 'aria-invalid' );
@@ -2769,11 +2875,11 @@
 					errors.push( __( 'The WordPress user ID must be a number.', 'social-chat-buttons' ) );
 					userIn.setAttribute( 'aria-invalid', 'true' );
 				}
-				if ( a.telegram_user_id && ! /^\d+$/.test( a.telegram_user_id ) ) {
+				if ( TG_AVAILABLE && a.telegram_user_id && ! /^\d+$/.test( a.telegram_user_id ) ) {
 					errors.push( __( 'The Telegram user ID must contain digits only.', 'social-chat-buttons' ) );
 					tgIdIn.setAttribute( 'aria-invalid', 'true' );
 				}
-				if ( a.telegram_username && ! /^[A-Za-z0-9_]{4,32}$/.test( a.telegram_username ) ) {
+				if ( TG_AVAILABLE && a.telegram_username && ! /^[A-Za-z0-9_]{4,32}$/.test( a.telegram_username ) ) {
 					errors.push( __( 'Telegram usernames contain only letters, digits and underscores.', 'social-chat-buttons' ) );
 				}
 				DAYS.forEach( function ( d ) {
@@ -2863,35 +2969,109 @@
 			chat_settings: 'chat',
 			whatsapp: 'chat',
 			whatsapp_handoff: 'chat',
-			telegram: 'telegram',
 			email: 'email',
 		};
 
-		var state = { modules: [], modulesLoaded: false };
+		var state = {
+			modules: [],
+			installer: { available: false, rest_namespace: null, manager_download_url: '' },
+			modulesLoaded: false,
+			needsReload: {},
+		};
 		var sections = {};
 		var moduleListeners = [];
+		var BUILTIN_TABS = { addons: ModulesTab, chat: ChatSettingsTab, email: EmailTab };
+		var extTabs = {};
 
-		var hashTab = String( window.location.hash || '' ).replace( /^#/, '' );
-		var tabs = buildTabs(
-			[
-				{ key: 'addons', label: __( 'Add-ons', 'social-chat-buttons' ) },
-				{ key: 'chat', label: __( 'Live chat settings', 'social-chat-buttons' ) },
-				{ key: 'telegram', label: __( 'Telegram', 'social-chat-buttons' ) },
-				{ key: 'email', label: __( 'Email', 'social-chat-buttons' ) },
-			],
-			TAB_ALIASES[ hashTab ] || 'addons',
-			function ( key, prev, user ) {
-				if ( user && window.history && window.history.replaceState ) {
+		/* ---------- Tabs contributed by add-ons (window.WPSCB_CHAT_ADMIN_TABS) ---------- */
+
+		var registry = Array.isArray( window.WPSCB_CHAT_ADMIN_TABS ) ? window.WPSCB_CHAT_ADMIN_TABS : [];
+		window.WPSCB_CHAT_ADMIN_TABS = registry;
+
+		/** Validate a tab definition pushed by an add-on; returns null when unusable. */
+		function normalizeTabDef( d ) {
+			if ( ! d || typeof d !== 'object' || typeof d.render !== 'function' ) {
+				return null;
+			}
+			var key = String( d.key || '' ).toLowerCase();
+			if ( ! /^[a-z0-9_-]{1,40}$/.test( key ) || BUILTIN_TABS[ key ] || extTabs[ key ] ) {
+				return null;
+			}
+			return {
+				key: key,
+				label: String( d.label || key ),
+				aliases: Array.isArray( d.aliases ) ? d.aliases : [],
+				render: d.render,
+			};
+		}
+
+		function registerExtTab( def ) {
+			extTabs[ def.key ] = def;
+			TAB_ALIASES[ def.key ] = def.key;
+			def.aliases.forEach( function ( a ) {
+				a = String( a || '' ).toLowerCase();
+				if ( a && ! TAB_ALIASES[ a ] ) {
+					TAB_ALIASES[ a ] = def.key;
+				}
+			} );
+		}
+
+		var tabDefs = [
+			{ key: 'addons', label: __( 'Add-ons', 'social-chat-buttons' ) },
+			{ key: 'chat', label: __( 'Live chat settings', 'social-chat-buttons' ) },
+		];
+		registry.forEach( function ( d ) {
+			var def = normalizeTabDef( d );
+			if ( def ) {
+				registerExtTab( def );
+				tabDefs.push( { key: def.key, label: def.label } );
+			}
+		} );
+		tabDefs.push( { key: 'email', label: __( 'Email', 'social-chat-buttons' ) } );
+
+		var hashTab = String( window.location.hash || '' ).replace( /^#/, '' ).toLowerCase();
+		var pendingHash = TAB_ALIASES[ hashTab ] ? '' : hashTab; // A tab an add-on may still push.
+		var tabs = buildTabs( tabDefs, TAB_ALIASES[ hashTab ] || 'addons', function ( key, prev, user ) {
+			if ( user ) {
+				pendingHash = '';
+				if ( window.history && window.history.replaceState ) {
 					window.history.replaceState( null, '', '#' + key );
 				}
-				onTab( key );
 			}
-		);
+			onTab( key );
+		} );
 		replaceContent( root, tabs.el );
+
+		function renderExtTab( def, panel ) {
+			try {
+				var res = def.render( panel, KIT );
+				return res && typeof res === 'object' ? res : {};
+			} catch ( e ) {
+				if ( window.console && window.console.error ) {
+					window.console.error( e );
+				}
+				replaceContent(
+					panel,
+					notice(
+						sprintf(
+							/* translators: %s: tab name, e.g. "Telegram". */
+							__( 'The “%s” tab could not be loaded. Update the add-on or reload the page.', 'social-chat-buttons' ),
+							def.label
+						),
+						'error'
+					)
+				);
+				return {};
+			}
+		}
 
 		function onTab( key ) {
 			if ( ! sections[ key ] ) {
-				sections[ key ] = { addons: ModulesTab, chat: ChatSettingsTab, telegram: TelegramTab, email: EmailTab }[ key ]( tabs.panels[ key ] );
+				var panel = tabs.panels[ key ];
+				if ( ! panel ) {
+					return;
+				}
+				sections[ key ] = BUILTIN_TABS[ key ] ? BUILTIN_TABS[ key ]( panel ) || {} : renderExtTab( extTabs[ key ], panel );
 			}
 			Object.keys( sections ).forEach( function ( k ) {
 				if ( sections[ k ].onShow && k === key ) {
@@ -2902,15 +3082,54 @@
 				}
 			} );
 		}
-		onTab( tabs.current() );
+
+		/** Add a tab pushed after start-up (scripts loaded late or injected dynamically). */
+		function addLateTab( d ) {
+			var def = normalizeTabDef( d );
+			if ( ! def ) {
+				return;
+			}
+			registerExtTab( def );
+			tabs.add( { key: def.key, label: def.label } );
+			if ( pendingHash && TAB_ALIASES[ pendingHash ] === def.key ) {
+				pendingHash = '';
+				tabs.select( def.key, false );
+			}
+			// Let cards offer "Configure" for the new tab.
+			moduleListeners.forEach( function ( fn ) {
+				fn( state.modules, state.installer );
+			} );
+		}
+
+		registry.push = function () {
+			var n = Array.prototype.push.apply( registry, arguments );
+			for ( var i = 0; i < arguments.length; i++ ) {
+				addLateTab( arguments[ i ] );
+			}
+			return n;
+		};
 
 		function goTab( key ) {
-			tabs.select( TAB_ALIASES[ key ] || key, true );
-			var panel = tabs.panels[ TAB_ALIASES[ key ] || key ];
+			var target = TAB_ALIASES[ key ] || key;
+			if ( ! tabs.has( target ) ) {
+				return false;
+			}
+			tabs.select( target, true );
+			var panel = tabs.panels[ target ];
 			if ( panel ) {
 				panel.focus( { preventScroll: true } );
 			}
+			return true;
 		}
+
+		// Links such as "#telegram" on the same page (or the Back button) switch tabs without a reload.
+		window.addEventListener( 'hashchange', function () {
+			var key = String( window.location.hash || '' ).replace( /^#/, '' ).toLowerCase();
+			var target = TAB_ALIASES[ key ] || key;
+			if ( target && tabs.has( target ) && tabs.current() !== target ) {
+				tabs.select( target, false );
+			}
+		} );
 
 		function findModule( key ) {
 			for ( var i = 0; i < state.modules.length; i++ ) {
@@ -2921,60 +3140,205 @@
 			return null;
 		}
 
-		function loadModules() {
-			return api( 'admin/modules' ).then( function ( res ) {
-				state.modules = ( res && res.items ) || [];
-				state.modulesLoaded = true;
-				moduleListeners.forEach( function ( fn ) {
-					fn();
-				} );
-			} );
+		var loading = null;
+		/** Repeat the success message of an action that reloaded the page, and focus its card. */
+		function showAfterReloadMessage() {
+			var raw = null;
+			try {
+				raw = window.sessionStorage.getItem( 'wpscb_addons_after_reload' );
+				window.sessionStorage.removeItem( 'wpscb_addons_after_reload' );
+			} catch ( e ) {}
+			if ( ! raw ) {
+				return;
+			}
+			try {
+				var info = JSON.parse( raw );
+				if ( info && info.text ) {
+					toast( String( info.text ) );
+				}
+				window.setTimeout( function () {
+					var card = info && info.key ? root.querySelector( '[data-module="' + String( info.key ).replace( /[^a-z0-9_-]/gi, '' ) + '"]' ) : null;
+					if ( card ) {
+						card.setAttribute( 'tabindex', '-1' );
+						card.focus( { preventScroll: false } );
+					}
+				}, 50 );
+			} catch ( e ) {}
 		}
 
-		/** Small inline notice when a channel's module is switched off. */
+		function loadModules() {
+			if ( loading ) {
+				return loading;
+			}
+			loading = api( 'admin/modules' )
+				.then( function ( res ) {
+					state.modules = ( res && res.items ) || [];
+					if ( res && res.installer && typeof res.installer === 'object' ) {
+						state.installer = res.installer;
+					}
+					state.modulesLoaded = true;
+					loading = null;
+					showAfterReloadMessage();
+					moduleListeners.slice().forEach( function ( fn ) {
+						fn( state.modules, state.installer );
+					} );
+					return state.modules;
+				} )
+				.catch( function ( err ) {
+					loading = null;
+					throw err;
+				} );
+			return loading;
+		}
+
+		/**
+		 * Subscribe to module list changes. Called right away when the list is already loaded.
+		 * Returns a function that unsubscribes.
+		 */
+		function onModulesChange( fn ) {
+			if ( typeof fn !== 'function' ) {
+				return function () {};
+			}
+			moduleListeners.push( fn );
+			if ( state.modulesLoaded ) {
+				fn( state.modules, state.installer );
+			}
+			return function () {
+				var i = moduleListeners.indexOf( fn );
+				if ( i !== -1 ) {
+					moduleListeners.splice( i, 1 );
+				}
+			};
+		}
+
+		/** Small inline notice when a channel's module is switched off or its add-on is not active. */
 		function moduleOffNotice( key, container ) {
 			function update() {
 				clear( container );
 				var m = findModule( key );
-				if ( m && ! m.enabled ) {
-					container.appendChild(
-						h(
-							'div',
-							{ class: 'wpscb-chat-notice is-warning' },
-							fmt(
-								/* translators: 1: add-on name, 2: "Add-ons tab" link. */
-								__( 'The %1$s add-on is turned off. Turn it on in the %2$s to use it.', 'social-chat-buttons' ),
-								h( 'strong', { text: m.name } ),
-								h( 'a', { href: '#addons', text: __( 'Add-ons tab', 'social-chat-buttons' ) } )
-							)
-						)
-					);
-					var link = container.querySelector( 'a[href="#addons"]' );
-					link.addEventListener( 'click', function ( e ) {
-						e.preventDefault();
-						goTab( 'addons' );
-					} );
+				if ( ! m || m.enabled ) {
+					return;
 				}
+				var link = h( 'a', { href: '#addons', text: __( 'Add-ons tab', 'social-chat-buttons' ) } );
+				link.addEventListener( 'click', function ( e ) {
+					e.preventDefault();
+					goTab( 'addons' );
+				} );
+				var inactive = m.source === 'remote' && ! m.active;
+				container.appendChild(
+					h(
+						'div',
+						{ class: 'wpscb-chat-notice is-warning' },
+						inactive
+							? fmt(
+									/* translators: 1: add-on name, 2: "Add-ons tab" link. */
+									__( 'The %1$s add-on is not active. Install or activate it in the %2$s.', 'social-chat-buttons' ),
+									h( 'strong', { text: m.name } ),
+									link
+							  )
+							: fmt(
+									/* translators: 1: add-on name, 2: "Add-ons tab" link. */
+									__( 'The %1$s add-on is turned off. Turn it on in the %2$s to use it.', 'social-chat-buttons' ),
+									h( 'strong', { text: m.name } ),
+									link
+							  )
+					)
+				);
 			}
 			moduleListeners.push( update );
 			update();
 		}
 
+		/* ---------- Kit passed to add-on tabs (also window.WPSCB_CHAT_ADMIN_KIT) ---------- */
+
+		var KIT = {
+			// Contract names (docs/addons-distribution.md).
+			h: h,
+			api: api,
+			__: __,
+			sprintf: sprintf,
+			fmt: fmt,
+			clear: clear,
+			replaceContent: replaceContent,
+			pill: pill,
+			toast: toast,
+			confirmDialog: confirmDialog,
+			uid: uid,
+			moduleOffNotice: moduleOffNotice,
+			findModule: findModule,
+			onModulesChange: onModulesChange,
+			reloadModules: loadModules,
+			goTab: goTab,
+			cfg: CFG,
+			// Extra helpers (optional for add-ons; check before use).
+			_n: _n,
+			append: append,
+			button: button,
+			setBusy: setBusy,
+			switchControl: switchControl,
+			radioGroup: radioGroup,
+			notice: notice,
+			spinner: spinner,
+			emptyState: emptyState,
+			openModal: openModal,
+			copyText: copyText,
+			createPoller: createPoller,
+			errMsg: errMsg,
+			icon: icon,
+			safeUrl: safeUrl,
+			getModules: function () {
+				return state.modules.slice();
+			},
+			getInstaller: function () {
+				return state.installer;
+			},
+		};
+		window.WPSCB_CHAT_ADMIN_KIT = KIT;
+
+		onTab( tabs.current() );
+
 		/* ---------------- Add-ons tab ---------------- */
 		function ModulesTab( panel ) {
-			var grid = h( 'div', { class: 'wpscb-module-grid' } );
-			append(
-				panel,
-				h(
-					'div',
-					{ class: 'wpscb-chat-notice is-info wpscb-free-note' },
-					__( 'All add-ons are free and ship inside the plugin — nothing is downloaded from external servers.', 'social-chat-buttons' )
-				),
-				grid
-			);
+			var intro = h( 'div', { class: 'wpscb-chat-notice is-info wpscb-free-note' } );
+			// No live region here: results are announced by toast() only.
+			var grid = h( 'div', { class: 'wpscb-module-grid', 'aria-busy': 'true' } );
+			// Card whose switch should get focus back after the next render().
+			var focusSwitchKey = '';
+			// Set once an action has scheduled the automatic page reload.
+			var reloadPending = false;
+			append( panel, intro, grid );
+
+			function registryHost() {
+				try {
+					return new URL( state.installer.manager_download_url || '' ).host;
+				} catch ( e ) {
+					return '';
+				}
+			}
+
+			function renderIntro() {
+				var host = registryHost();
+				replaceContent(
+					intro,
+					h(
+						'p',
+						null,
+						host
+							? sprintf(
+									/* translators: %s: add-on registry host name, e.g. addons.whitestudio.team. */
+									__( 'All add-ons are free. Some ship inside this plugin; others are separate plugins from %s that you download and install yourself — this plugin never downloads code on its own.', 'social-chat-buttons' ),
+									host
+							  )
+							: __( 'All add-ons are free. Some ship inside this plugin; others are separate plugins that you download and install yourself — this plugin never downloads code on its own.', 'social-chat-buttons' )
+					),
+					state.installer.available
+						? h( 'p', { class: 'wpscb-installer-on' }, pill( __( 'One-click install on', 'social-chat-buttons' ), 'ok' ), ' ', __( 'The Add-on Manager installs and updates add-ons for you.', 'social-chat-buttons' ) )
+						: null
+				);
+			}
 
 			function statusVariant( s ) {
-				return { ok: 'ok', error: 'error', not_configured: 'warning', disabled: 'muted' }[ s ] || 'muted';
+				return { ok: 'ok', error: 'error', not_configured: 'warning', disabled: 'muted', not_installed: 'muted', inactive: 'warning' }[ s ] || 'muted';
 			}
 
 			function statusDefault( s ) {
@@ -2987,132 +3351,467 @@
 				if ( s === 'not_configured' ) {
 					return __( 'Not configured', 'social-chat-buttons' );
 				}
+				if ( s === 'not_installed' ) {
+					return __( 'Not installed', 'social-chat-buttons' );
+				}
+				if ( s === 'inactive' ) {
+					return __( 'Installed, not active', 'social-chat-buttons' );
+				}
 				return __( 'Off', 'social-chat-buttons' );
 			}
 
+			function managerRoute( action ) {
+				var ns = String( state.installer.rest_namespace || '' );
+				if ( ! /^[a-z0-9-]+\/v\d+$/.test( ns ) ) {
+					return '';
+				}
+				return '/' + ns + '/' + action;
+			}
+
+			/** Run a card action with busy state, toast and a module reload. */
+			function runAction( btn, busyLabel, request, successText, key ) {
+				if ( isBusy( btn ) || reloadPending ) {
+					return Promise.resolve();
+				}
+				setBusy( btn, true, busyLabel );
+				grid.setAttribute( 'aria-busy', 'true' );
+				return request()
+					.then( function ( res ) {
+						var text = typeof successText === 'function' ? successText( res ) : successText;
+						if ( key ) {
+							state.needsReload[ key ] = true;
+							// A newly installed/activated/updated add-on brings its own PHP and JS (tabs, settings)
+							// that only load on a fresh page: reload once automatically and repeat the message there.
+							// The "Reload page" button stays as a fallback when storage is unavailable.
+							try {
+								window.sessionStorage.setItem( 'wpscb_addons_after_reload', JSON.stringify( { key: key, text: text } ) );
+								// The re-rendered card buttons are not busy: block new actions until the reload.
+								reloadPending = true;
+								window.setTimeout( function () {
+									window.location.reload();
+								}, 900 );
+							} catch ( e ) {}
+						}
+						toast( text );
+						return loadModules();
+					} )
+					.catch( function ( err ) {
+						setBusy( btn, false );
+						grid.setAttribute( 'aria-busy', 'false' );
+						toast( errMsg( err ), 'error' );
+					} );
+			}
+
+			function moduleSwitch( m, missing, reqId ) {
+				var sw = switchControl( {
+					label: m.enabled ? __( 'On', 'social-chat-buttons' ) : __( 'Off', 'social-chat-buttons' ),
+					checked: !! m.enabled,
+					disabled: missing.length > 0 && ! m.enabled,
+					describedBy: reqId,
+					onChange: function ( v, input ) {
+						// Stay focusable during the request; render() puts focus back on this card's switch.
+						focusSwitchKey = m.key;
+						input.dataset.busy = '1';
+						input.setAttribute( 'aria-disabled', 'true' );
+						input.setAttribute( 'aria-busy', 'true' );
+						sw.classList.add( 'is-busy' );
+						api( 'admin/modules/' + encodeURIComponent( m.key ), 'POST', { enabled: v } )
+							.then( function () {
+								toast(
+									v
+										? sprintf(
+												/* translators: %s: add-on name. */
+												__( '%s turned on.', 'social-chat-buttons' ),
+												m.name
+										  )
+										: sprintf(
+												/* translators: %s: add-on name. */
+												__( '%s turned off.', 'social-chat-buttons' ),
+												m.name
+										  )
+								);
+								// Dependants may change status too, so reload the whole list.
+								return loadModules();
+							} )
+							.catch( function ( err ) {
+								input.checked = ! v;
+								delete input.dataset.busy;
+								input.removeAttribute( 'aria-disabled' );
+								input.removeAttribute( 'aria-busy' );
+								sw.classList.remove( 'is-busy' );
+								if ( focusSwitchKey === m.key ) {
+									focusSwitchKey = '';
+								}
+								toast( errMsg( err ), 'error' );
+							} );
+					},
+				} );
+				// Ignore toggles while the request runs (aria-disabled does not block a checkbox).
+				sw.input.addEventListener( 'click', function ( e ) {
+					if ( isBusy( sw.input ) ) {
+						e.preventDefault();
+					}
+				} );
+				// Accessible name contains the visible text (WCAG 2.5.3): "<add-on name> On/Off".
+				var stateEl = sw.querySelector( '.wpscb-switch-label' );
+				if ( stateEl ) {
+					stateEl.id = moduleNameId( m.key ) + '-state';
+					sw.input.setAttribute( 'aria-labelledby', moduleNameId( m.key ) + ' ' + stateEl.id );
+				}
+				return sw;
+			}
+
+			function moduleNameId( key ) {
+				return 'wpscb-module-name-' + String( key ).replace( /[^a-z0-9_-]/gi, '' );
+			}
+
+			function linkButton( label, href, opts ) {
+				opts = opts || {};
+				return h( 'a', {
+					class: [ 'wpscb-btn', opts.variant === 'outline' ? 'outline' : '', opts.small ? 'wpscb-btn-sm' : '' ],
+					'data-variant': opts.variant === 'outline' ? 'outline' : null,
+					href: href,
+					rel: 'noopener',
+					'aria-label': opts.ariaLabel || null,
+					text: label,
+				} );
+			}
+
+			function reloadNotice( m ) {
+				return h(
+					'div',
+					{ class: 'wpscb-module-note is-info', role: 'status' },
+					h(
+						'span',
+						{
+							text: sprintf(
+								/* translators: %s: add-on name. */
+								__( 'Reload this page to finish setting up %s.', 'social-chat-buttons' ),
+								m.name
+							),
+						}
+					),
+					button( __( 'Reload page', 'social-chat-buttons' ), {
+						variant: 'outline',
+						small: true,
+						onClick: function () {
+							window.location.hash = '#addons';
+							window.location.reload();
+						},
+					} )
+				);
+			}
+
+			/** Actions for a remote (separately installed) add-on, by state. */
+			function remoteActions( m, missing, reqId ) {
+				var nodes = { main: [], extra: [] };
+				var label = m.name;
+				var installer = state.installer || {};
+				var download = safeUrl( m.download_url );
+
+				if ( ! m.installed ) {
+					if ( installer.available && managerRoute( 'install' ) && CFG.canInstall !== false ) {
+						var installBtn = button( __( 'Install', 'social-chat-buttons' ), {
+							ariaLabel: sprintf(
+								/* translators: %s: add-on name. */
+								__( 'Install %s', 'social-chat-buttons' ),
+								label
+							),
+							onClick: function () {
+								runAction(
+									installBtn,
+									__( 'Installing…', 'social-chat-buttons' ),
+									function () {
+										return apiFetch( { path: managerRoute( 'install' ), method: 'POST', data: { slug: m.slug } } );
+									},
+									function ( res ) {
+										return res && res.activated
+											? sprintf(
+													/* translators: %s: add-on name. */
+													__( '%s installed and activated.', 'social-chat-buttons' ),
+													label
+											  )
+											: sprintf(
+													/* translators: %s: add-on name. */
+													__( '%s installed.', 'social-chat-buttons' ),
+													label
+											  );
+									},
+									m.key
+								);
+							},
+						} );
+						nodes.main.push( installBtn );
+						return nodes;
+					}
+					if ( download ) {
+						nodes.main.push(
+							linkButton( __( 'Download (.zip)', 'social-chat-buttons' ), download, {
+								ariaLabel: sprintf(
+									/* translators: %s: add-on name. */
+									__( 'Download %s (.zip)', 'social-chat-buttons' ),
+									label
+								),
+							} )
+						);
+					}
+					var uploadUrl = safeUrl( CFG.pluginUploadUrl );
+					var uploadPath = __( 'Plugins → Add New → Upload Plugin', 'social-chat-buttons' );
+					nodes.extra.push(
+						h(
+							'p',
+							{ class: 'wpscb-module-help' },
+							fmt(
+								/* translators: %s: "Plugins → Add New → Upload Plugin" (a link when allowed). */
+								__( 'Then upload it in %s.', 'social-chat-buttons' ),
+								uploadUrl && CFG.canInstall !== false ? h( 'a', { href: uploadUrl, text: uploadPath } ) : h( 'strong', { text: uploadPath } )
+							)
+						)
+					);
+					var managerUrl = safeUrl( installer.manager_download_url );
+					if ( managerUrl ) {
+						nodes.extra.push(
+							h(
+								'p',
+								{ class: 'wpscb-module-help' },
+								fmt(
+									/* translators: %s: link "Add-on Manager (.zip)". */
+									__( 'Get one-click install: %s', 'social-chat-buttons' ),
+									h( 'a', { href: managerUrl, rel: 'noopener', text: __( 'Add-on Manager (.zip)', 'social-chat-buttons' ) } )
+								)
+							)
+						);
+					}
+					return nodes;
+				}
+
+				if ( ! m.active ) {
+					var canActivate = CFG.canActivate !== false;
+					var activateBtn = button( __( 'Activate', 'social-chat-buttons' ), {
+						disabled: ! canActivate,
+						ariaLabel: sprintf(
+							/* translators: %s: add-on name. */
+							__( 'Activate %s', 'social-chat-buttons' ),
+							label
+						),
+						onClick: function () {
+							runAction(
+								activateBtn,
+								__( 'Activating…', 'social-chat-buttons' ),
+								function () {
+									return api( 'admin/addons/activate', 'POST', { key: m.key } );
+								},
+								sprintf(
+									/* translators: %s: add-on name. */
+									__( '%s activated.', 'social-chat-buttons' ),
+									label
+								),
+								m.key
+							);
+						},
+					} );
+					nodes.main.push( activateBtn );
+					if ( ! canActivate ) {
+						nodes.extra.push( h( 'p', { class: 'wpscb-module-help', text: __( 'Ask an administrator who can activate plugins.', 'social-chat-buttons' ) } ) );
+					}
+					return nodes;
+				}
+
+				// Active.
+				if ( m.registered ) {
+					nodes.main.push( moduleSwitch( m, missing, reqId ) );
+				}
+				if ( m.update_available && m.latest_version ) {
+					if ( installer.available && managerRoute( 'update' ) ) {
+						var updateBtn = button(
+							sprintf(
+								/* translators: %s: version number, e.g. 1.1.0. */
+								__( 'Update to %s', 'social-chat-buttons' ),
+								m.latest_version
+							),
+							{
+								variant: 'outline',
+								small: true,
+								onClick: function () {
+									runAction(
+										updateBtn,
+										__( 'Updating…', 'social-chat-buttons' ),
+										function () {
+											return apiFetch( { path: managerRoute( 'update' ), method: 'POST', data: { slug: m.slug } } );
+										},
+										sprintf(
+											/* translators: 1: add-on name, 2: version number. */
+											__( '%1$s updated to %2$s.', 'social-chat-buttons' ),
+											label,
+											m.latest_version
+										),
+										m.key
+									);
+								},
+							}
+						);
+						nodes.main.push( updateBtn );
+					} else if ( download ) {
+						nodes.extra.push(
+							h(
+								'p',
+								{ class: 'wpscb-module-help' },
+								fmt(
+									/* translators: %s: link "download version x.y.z". */
+									__( 'An update is available: %s', 'social-chat-buttons' ),
+									h( 'a', {
+										href: download,
+										rel: 'noopener',
+										text: sprintf(
+											/* translators: %s: version number. */
+											__( 'download version %s', 'social-chat-buttons' ),
+											m.latest_version
+										),
+									} )
+								)
+							)
+						);
+					}
+				}
+				return nodes;
+			}
+
+			function card( m ) {
+				var missing = ( m.requires || [] )
+					.map( findModule )
+					.filter( function ( r ) {
+						return r && ! r.enabled;
+					} );
+				var reqId = missing.length ? uid( 'wpscb-req' ) : null;
+				var remote = m.source === 'remote';
+				var actions = remote ? remoteActions( m, missing, reqId ) : { main: [ moduleSwitch( m, missing, reqId ) ], extra: [] };
+				var tabKey = m.settings_tab ? TAB_ALIASES[ m.settings_tab ] || m.settings_tab : '';
+				var settingsTab = tabKey && tabs.has( tabKey ) && ( ! remote || m.active ) ? tabKey : '';
+				var showReload = remote && m.active && ( ! m.registered || ( state.needsReload[ m.key ] && m.settings_tab && ! settingsTab ) );
+
+				var meta = h(
+					'div',
+					{ class: 'wpscb-module-meta' },
+					pill( remote ? __( 'Separate plugin', 'social-chat-buttons' ) : __( 'Included', 'social-chat-buttons' ), remote ? 'info' : 'muted' ),
+					remote && m.installed && m.version
+						? h( 'span', {
+								class: 'wpscb-pill wpscb-version-badge',
+								dir: 'ltr',
+								text: 'v' + m.version,
+								title: __( 'Installed version', 'social-chat-buttons' ),
+						  } )
+						: null,
+					remote && m.update_available && m.latest_version ? pill( __( 'Update available', 'social-chat-buttons' ), 'warning' ) : null
+				);
+
+				return h(
+					'article',
+					{
+						class: [ 'wpscb-module-card', m.enabled ? 'is-enabled' : '', remote ? 'is-remote' : '', remote && ! m.installed ? 'is-not-installed' : '' ],
+						'data-module': m.key,
+					},
+					h(
+						'div',
+						{ class: 'wpscb-module-top' },
+						h( 'span', { class: 'wpscb-module-icon' }, icon( m.key ) ),
+						h( 'h3', { class: 'wpscb-module-name', id: moduleNameId( m.key ), text: m.name } ),
+						pill( m.status_text || statusDefault( m.status ), statusVariant( m.status ) )
+					),
+					meta,
+					h( 'p', { class: 'wpscb-module-desc', text: m.description || '' } ),
+					missing.length
+						? h( 'p', {
+								class: 'wpscb-module-req',
+								id: reqId,
+								text: sprintf(
+									/* translators: %s: name(s) of the required add-on(s), e.g. "Live Chat". */
+									__( 'Requires %s', 'social-chat-buttons' ),
+									missing
+										.map( function ( r ) {
+											return r.name;
+										} )
+										.join( ', ' )
+								),
+						  } )
+						: null,
+					showReload ? reloadNotice( m ) : null,
+					h(
+						'div',
+						{ class: 'wpscb-module-foot' },
+						h( 'div', { class: 'wpscb-module-actions' }, actions.main ),
+						settingsTab
+							? button( __( 'Configure', 'social-chat-buttons' ), {
+									variant: 'outline',
+									small: true,
+									ariaLabel: sprintf(
+										/* translators: %s: add-on name. */
+										__( 'Configure %s', 'social-chat-buttons' ),
+										m.name
+									),
+									onClick: function () {
+										goTab( settingsTab );
+									},
+							  } )
+							: null
+					),
+					actions.extra.length ? h( 'div', { class: 'wpscb-module-extra' }, actions.extra ) : null
+				);
+			}
+
 			function render() {
+				renderIntro();
+				grid.setAttribute( 'aria-busy', 'false' );
 				if ( ! state.modules.length ) {
 					replaceContent( grid, emptyState( __( 'No add-ons found', 'social-chat-buttons' ), null ) );
 					return;
 				}
+				// Keep focus on the same card action after a re-render where possible.
+				var active = document.activeElement;
+				var focusKey = active && grid.contains( active ) && active.closest( '[data-module]' ) ? active.closest( '[data-module]' ).getAttribute( 'data-module' ) : '';
+				var switchKey = focusSwitchKey;
+				focusSwitchKey = '';
+				if ( switchKey ) {
+					focusKey = switchKey;
+				}
 				clear( grid );
 				state.modules.forEach( function ( m ) {
-					var missing = ( m.requires || [] )
-						.map( findModule )
-						.filter( function ( r ) {
-							return r && ! r.enabled;
-						} );
-					var reqId = missing.length ? uid( 'wpscb-req' ) : null;
-					var sw = switchControl( {
-						label: m.enabled ? __( 'On', 'social-chat-buttons' ) : __( 'Off', 'social-chat-buttons' ),
-						checked: !! m.enabled,
-						disabled: missing.length > 0 && ! m.enabled,
-						describedBy: reqId,
-						onChange: function ( v, input ) {
-							input.disabled = true;
-							api( 'admin/modules/' + encodeURIComponent( m.key ), 'POST', { enabled: v } )
-								.then( function () {
-									toast(
-										v
-											? sprintf(
-													/* translators: %s: add-on name. */
-													__( '%s turned on.', 'social-chat-buttons' ),
-													m.name
-											  )
-											: sprintf(
-													/* translators: %s: add-on name. */
-													__( '%s turned off.', 'social-chat-buttons' ),
-													m.name
-											  )
-									);
-									// Dependants may change status too, so reload the whole list.
-									return loadModules();
-								} )
-								.catch( function ( err ) {
-									input.checked = ! v;
-									input.disabled = false;
-									toast( errMsg( err ), 'error' );
-								} );
-						},
-					} );
-					sw.input.setAttribute(
-						'aria-label',
-						sprintf(
-							/* translators: %s: add-on name. */
-							__( 'Enable %s', 'social-chat-buttons' ),
-							m.name
-						)
-					);
-					var settingsTab = m.settings_tab ? TAB_ALIASES[ m.settings_tab ] || ( tabs.panels[ m.settings_tab ] ? m.settings_tab : '' ) : '';
-					grid.appendChild(
-						h(
-							'article',
-							{ class: [ 'wpscb-module-card', m.enabled ? 'is-enabled' : '' ] },
-							h(
-								'div',
-								{ class: 'wpscb-module-top' },
-								h( 'span', { class: 'wpscb-module-icon' }, icon( m.key ) ),
-								h( 'h3', { class: 'wpscb-module-name', text: m.name } ),
-								pill( m.status_text || statusDefault( m.status ), statusVariant( m.status ) )
-							),
-							h( 'p', { class: 'wpscb-module-desc', text: m.description || '' } ),
-							missing.length
-								? h( 'p', {
-										class: 'wpscb-module-req',
-										id: reqId,
-										text: sprintf(
-											/* translators: %s: name(s) of the required add-on(s), e.g. "Live Chat". */
-											__( 'Requires %s', 'social-chat-buttons' ),
-											missing
-												.map( function ( r ) {
-													return r.name;
-												} )
-												.join( ', ' )
-										),
-								  } )
-								: null,
-							h(
-								'div',
-								{ class: 'wpscb-module-foot' },
-								sw,
-								settingsTab
-									? button( __( 'Configure', 'social-chat-buttons' ), {
-											variant: 'outline',
-											small: true,
-											ariaLabel: sprintf(
-												/* translators: %s: add-on name. */
-												__( 'Configure %s', 'social-chat-buttons' ),
-												m.name
-											),
-											onClick: function () {
-												goTab( settingsTab );
-											},
-									  } )
-									: null
-							)
-						)
-					);
+					grid.appendChild( card( m ) );
 				} );
+				if ( focusKey ) {
+					var cards = grid.querySelectorAll( '[data-module]' );
+					for ( var i = 0; i < cards.length; i++ ) {
+						if ( cards[ i ].getAttribute( 'data-module' ) === focusKey ) {
+							var again = ( switchKey && cards[ i ].querySelector( '.wpscb-module-foot input[role="switch"]:not([disabled])' ) ) || cards[ i ].querySelector( '.wpscb-module-foot button:not([disabled]), .wpscb-module-foot a[href], .wpscb-module-foot input:not([disabled])' );
+							if ( again ) {
+								again.focus( { preventScroll: true } );
+							}
+						}
+					}
+				}
+			}
+
+			function showError( err ) {
+				grid.setAttribute( 'aria-busy', 'false' );
+				var retry = button( __( 'Retry', 'social-chat-buttons' ), {
+					variant: 'outline',
+					small: true,
+					onClick: function () {
+						if ( isBusy( retry ) ) {
+							return;
+						}
+						setBusy( retry, true, __( 'Loading…', 'social-chat-buttons' ) );
+						grid.setAttribute( 'aria-busy', 'true' );
+						loadModules().catch( showError );
+					},
+				} );
+				replaceContent( grid, notice( errMsg( err ), 'error' ), h( 'div', { class: 'wpscb-module-retry' }, retry ) );
+				toast( errMsg( err ), 'error' );
 			}
 
 			moduleListeners.push( render );
+			renderIntro();
 			replaceContent( grid, spinner() );
-			loadModules().catch( function ( err ) {
-				replaceContent(
-					grid,
-					notice( errMsg( err ), 'error' ),
-					button( __( 'Retry', 'social-chat-buttons' ), {
-						variant: 'outline',
-						small: true,
-						onClick: function () {
-							replaceContent( grid, spinner() );
-							loadModules().catch( function ( e ) {
-								replaceContent( grid, notice( errMsg( e ), 'error' ) );
-							} );
-						},
-					} )
-				);
-			} );
+			loadModules().catch( showError );
 			return {};
 		}
 
@@ -3326,6 +4025,9 @@
 			var savedTimer = null;
 			form.addEventListener( 'submit', function ( e ) {
 				e.preventDefault();
+				if ( isBusy( saveBtn ) ) {
+					return;
+				}
 				clearErrors();
 				var data = {};
 				Object.keys( controls ).forEach( function ( k ) {
@@ -3404,597 +4106,6 @@
 			return {};
 		}
 
-		/* ---------------- Telegram tab ---------------- */
-		function TelegramTab( panel ) {
-			var tg = null;
-			var ui = { modeConfirmed: false, replaceToken: false, chosenMode: null };
-			var visible = false;
-
-			var noticeWrap = h( 'div' );
-			var wizard = h( 'ol', { class: 'wpscb-wizard', 'aria-label': __( 'Telegram setup steps', 'social-chat-buttons' ) } );
-			var advanced = h( 'details', { class: 'wpscb-settings-section wpscb-advanced' } );
-			append(
-				panel,
-				noticeWrap,
-				h(
-					'section',
-					{ class: 'wpscb-settings-section' },
-					h( 'h2', { text: __( 'Answer chats from Telegram', 'social-chat-buttons' ) } ),
-					h( 'p', {
-						class: 'wpscb-setting-description wpscb-wide-desc',
-						text: __( 'Connect a Telegram bot and your team receives every website chat in Telegram and replies there. Messages go between your site and Telegram only.', 'social-chat-buttons' ),
-					} ),
-					wizard
-				),
-				advanced
-			);
-			moduleOffNotice( 'telegram', noticeWrap );
-
-			var linkPoller = createPoller( function () {
-				return api( 'admin/channels/telegram' ).then( function ( res ) {
-					var wasLinked = tg && tg.linked;
-					// Only re-render when something changed, so focus/copy feedback is not reset every 3 s.
-					if ( JSON.stringify( res ) === JSON.stringify( tg ) ) {
-						return;
-					}
-					setState( res );
-					if ( tg.linked && ! wasLinked ) {
-						toast( __( 'Telegram is linked.', 'social-chat-buttons' ) );
-					}
-				} );
-			}, 3000 );
-
-			function step() {
-				if ( ! tg || ! tg.configured ) {
-					return 1;
-				}
-				if ( tg.linked ) {
-					return 4;
-				}
-				return ui.modeConfirmed ? 3 : 2;
-			}
-
-			function setState( res ) {
-				tg = res || {};
-				render();
-				syncPolling();
-			}
-
-			function syncPolling() {
-				if ( visible && step() === 3 ) {
-					linkPoller.start( false );
-				} else {
-					linkPoller.stop();
-				}
-			}
-
-			function botLink() {
-				return tg && tg.bot_username ? 'https://t.me/' + encodeURIComponent( tg.bot_username ) : '';
-			}
-
-			function stepItem( n, title, content ) {
-				var cur = step();
-				var stateCls = n < cur ? 'is-done' : n === cur ? 'is-current' : 'is-upcoming';
-				return h(
-					'li',
-					{ class: [ 'wpscb-step', stateCls ], 'aria-current': n === cur ? 'step' : null },
-					h(
-						'div',
-						{ class: 'wpscb-step-head' },
-						h( 'span', { class: 'wpscb-step-num', 'aria-hidden': 'true', text: n < cur ? '✓' : String( n ) } ),
-						h( 'h3', { class: 'wpscb-step-title', text: title } ),
-						n < cur ? h( 'span', { class: 'wpscb-sr-only', text: __( '(completed)', 'social-chat-buttons' ) } ) : null
-					),
-					n === cur || ( n < cur && content.summary ) ? h( 'div', { class: 'wpscb-step-body' }, n === cur ? content.body() : content.summary() ) : null
-				);
-			}
-
-			/* Step 1 — token */
-			function tokenBody() {
-				var errEl = h( 'p', { class: 'wpscb-field-msg is-error', role: 'alert', hidden: true } );
-				var tokenId = uid( 'wpscb-tg-token' );
-				var input = h( 'input', {
-					type: 'password',
-					id: tokenId,
-					class: 'wpscb-input wpscb-input-wide',
-					dir: 'ltr',
-					autocomplete: 'off',
-					spellcheck: 'false',
-					placeholder: '123456789:AA…',
-				} );
-				var showBtn = h( 'button', {
-					type: 'button',
-					class: 'button-link',
-					'aria-pressed': 'false',
-					text: __( 'Show', 'social-chat-buttons' ),
-					on: {
-						click: function () {
-							var show = input.type === 'password';
-							input.type = show ? 'text' : 'password';
-							showBtn.textContent = show ? __( 'Hide', 'social-chat-buttons' ) : __( 'Show', 'social-chat-buttons' );
-							showBtn.setAttribute( 'aria-pressed', show ? 'true' : 'false' );
-						},
-					},
-				} );
-				var saveBtn = button( __( 'Connect bot', 'social-chat-buttons' ), { type: 'submit' } );
-				var form = h(
-					'form',
-					{ class: 'wpscb-step-form' },
-					h(
-						'ol',
-						{ class: 'wpscb-instructions' },
-						h(
-							'li',
-							null,
-							fmt(
-								/* translators: %s: link to @BotFather. */
-								__( 'Open %s in Telegram and send /newbot.', 'social-chat-buttons' ),
-								h( 'a', { href: 'https://t.me/BotFather', target: '_blank', rel: 'noopener noreferrer', text: '@BotFather' } )
-							)
-						),
-						h( 'li', { text: __( 'Choose a display name and a username that ends in “bot”.', 'social-chat-buttons' ) } ),
-						h( 'li', { text: __( 'BotFather replies with a token. Copy it and paste it below.', 'social-chat-buttons' ) } )
-					),
-					h( 'label', { for: tokenId, class: 'wpscb-label', text: __( 'Bot token', 'social-chat-buttons' ) } ),
-					h( 'div', { class: 'wpscb-inline' }, input, showBtn, saveBtn ),
-					h( 'p', { class: 'wpscb-help', text: __( 'The token is stored encrypted and is never shown again. If api.telegram.org is blocked on your server, set a relay under Advanced first.', 'social-chat-buttons' ) } ),
-					errEl
-				);
-				form.addEventListener( 'submit', function ( e ) {
-					e.preventDefault();
-					var token = input.value.trim();
-					errEl.hidden = true;
-					if ( ! /^\d+:[A-Za-z0-9_-]{20,}$/.test( token ) ) {
-						errEl.textContent = __( 'That does not look like a bot token. It looks like 123456789:AA… (digits, a colon, then letters).', 'social-chat-buttons' );
-						errEl.hidden = false;
-						input.setAttribute( 'aria-invalid', 'true' );
-						input.focus();
-						return;
-					}
-					input.removeAttribute( 'aria-invalid' );
-					setBusy( saveBtn, true, __( 'Checking…', 'social-chat-buttons' ) );
-					api( 'admin/channels/telegram', 'POST', { token: token } )
-						.then( function ( res ) {
-							ui.replaceToken = false;
-							ui.modeConfirmed = false;
-							input.value = '';
-							setState( res );
-							if ( res && res.bot_username ) {
-								toast(
-									sprintf(
-										/* translators: %s: Telegram bot username. */
-										__( 'Connected to @%s.', 'social-chat-buttons' ),
-										res.bot_username
-									)
-								);
-							}
-						} )
-						.catch( function ( err ) {
-							errEl.textContent = errMsg( err );
-							errEl.hidden = false;
-							setBusy( saveBtn, false );
-						} );
-				} );
-				if ( ui.focusToken ) {
-					ui.focusToken = false;
-					setTimeout( function () {
-						if ( document.contains( input ) ) {
-							input.focus();
-						}
-					}, 0 );
-				}
-				return form;
-			}
-
-			function tokenSummary() {
-				var link = botLink();
-				return h(
-					'p',
-					{ class: 'wpscb-step-summary' },
-					tg.bot_username
-						? fmt(
-								/* translators: %s: Telegram bot username (linked). */
-								__( 'Bot: %s', 'social-chat-buttons' ),
-								h( 'a', { href: link, target: '_blank', rel: 'noopener noreferrer', dir: 'ltr', text: '@' + tg.bot_username } )
-						  )
-						: __( 'Bot token saved.', 'social-chat-buttons' ),
-					step() < 4
-						? h( 'button', {
-								type: 'button',
-								class: 'button-link',
-								text: __( 'Replace token', 'social-chat-buttons' ),
-								on: {
-									click: function () {
-										ui.replaceToken = true;
-										ui.focusToken = true;
-										render();
-									},
-								},
-						  } )
-						: null
-				);
-			}
-
-			/* Step 2 — mode */
-			function modeBody() {
-				var mode = ui.chosenMode || ( tg.mode === 'private' ? 'private' : 'group' );
-				var link = botLink();
-				var name = uid( 'wpscb-tg-mode' );
-				var cards = [];
-				function card( value, title, desc, steps ) {
-					var list = h( 'ol', { class: 'wpscb-instructions', hidden: value !== mode }, steps );
-					var input = h( 'input', {
-						type: 'radio',
-						name: name,
-						value: value,
-						checked: value === mode,
-						on: {
-							change: function () {
-								if ( ! input.checked ) {
-									return;
-								}
-								mode = value;
-								ui.chosenMode = value;
-								cards.forEach( function ( c ) {
-									var on = c.value === value;
-									c.el.classList.toggle( 'is-selected', on );
-									c.list.hidden = ! on;
-								} );
-							},
-						},
-					} );
-					var el = h(
-						'label',
-						{ class: [ 'wpscb-mode-card', value === mode ? 'is-selected' : '' ] },
-						input,
-						h( 'span', { class: 'wpscb-mode-title', text: title } ),
-						h( 'span', { class: 'wpscb-mode-desc', text: desc } ),
-						list
-					);
-					cards.push( { value: value, el: el, list: list } );
-					return el;
-				}
-				var continueBtn = button( __( 'Continue', 'social-chat-buttons' ), {
-					onClick: function () {
-						setBusy( continueBtn, true, __( 'Saving…', 'social-chat-buttons' ) );
-						api( 'admin/channels/telegram', 'POST', { mode: mode } )
-							.then( function ( res ) {
-								ui.modeConfirmed = true;
-								setState( res );
-							} )
-							.catch( function ( err ) {
-								toast( errMsg( err ), 'error' );
-								setBusy( continueBtn, false );
-							} );
-					},
-				} );
-				return h(
-					'div',
-					null,
-					h(
-						'div',
-						{ class: 'wpscb-mode-grid', role: 'radiogroup', 'aria-label': __( 'How will you answer?', 'social-chat-buttons' ) },
-						card( 'group', __( 'Group (team)', 'social-chat-buttons' ), __( 'Several agents answer in a Telegram group. Each visitor gets their own topic.', 'social-chat-buttons' ), [
-							h( 'li', { text: __( 'Create a Telegram group for your support team.', 'social-chat-buttons' ) } ),
-							h( 'li', { text: __( 'In the group settings, turn on Topics.', 'social-chat-buttons' ) } ),
-							h(
-								'li',
-								null,
-								fmt(
-									/* translators: %s: Telegram bot username. */
-									__( 'Add %s to the group as an admin with the “Manage topics” permission.', 'social-chat-buttons' ),
-									h( 'strong', { dir: 'ltr', text: tg.bot_username ? '@' + tg.bot_username : __( 'your bot', 'social-chat-buttons' ) } )
-								)
-							),
-						] ),
-						card( 'private', __( 'Direct (solo)', 'social-chat-buttons' ), __( 'You answer alone in a private chat with the bot.', 'social-chat-buttons' ), [
-							h(
-								'li',
-								null,
-								fmt(
-									/* translators: %s: link to the Telegram bot (t.me/username). */
-									__( 'Open %s and press Start.', 'social-chat-buttons' ),
-									link ? h( 'a', { href: link, target: '_blank', rel: 'noopener noreferrer', dir: 'ltr', text: 't.me/' + tg.bot_username } ) : h( 'span', { text: __( 'your bot', 'social-chat-buttons' ) } )
-								)
-							),
-						] )
-					),
-					h( 'div', { class: 'wpscb-step-actions' }, continueBtn )
-				);
-			}
-
-			function modeSummary() {
-				return h( 'p', { class: 'wpscb-step-summary', text: tg.mode === 'private' ? __( 'Direct (solo)', 'social-chat-buttons' ) : __( 'Group (team)', 'social-chat-buttons' ) } );
-			}
-
-			/* Step 3 — link */
-			function linkBody() {
-				var cmd = tg.link_code ? '/link ' + tg.link_code : '';
-				var copyBtn = button( __( 'Copy', 'social-chat-buttons' ), {
-					variant: 'outline',
-					small: true,
-					disabled: ! cmd,
-					onClick: function () {
-						copyText( cmd ).then(
-							function () {
-								copyBtn.textContent = __( 'Copied', 'social-chat-buttons' );
-								setTimeout( function () {
-									copyBtn.textContent = __( 'Copy', 'social-chat-buttons' );
-								}, 2000 );
-							},
-							function () {
-								toast( __( 'Could not copy. Select the command and copy it manually.', 'social-chat-buttons' ), 'error' );
-							}
-						);
-					},
-				} );
-				var link = botLink();
-				return h(
-					'div',
-					null,
-					h(
-						'p',
-						null,
-						tg.mode === 'private'
-							? fmt(
-									/* translators: %s: link to the Telegram bot. */
-									__( 'Send this command to %s in your private chat:', 'social-chat-buttons' ),
-									link ? h( 'a', { href: link, target: '_blank', rel: 'noopener noreferrer', dir: 'ltr', text: '@' + tg.bot_username } ) : __( 'your bot', 'social-chat-buttons' )
-							  )
-							: __( 'Send this command in your support group (the bot must already be an admin there):', 'social-chat-buttons' )
-					),
-					h(
-						'div',
-						{ class: 'wpscb-code-row' },
-						cmd ? h( 'code', { class: 'wpscb-code', dir: 'ltr', text: cmd } ) : spinner( __( 'Generating a link code…', 'social-chat-buttons' ) ),
-						copyBtn
-					),
-					h( 'p', { class: 'wpscb-waiting' }, spinner( __( 'Waiting for the command… this page updates automatically.', 'social-chat-buttons' ) ) ),
-					h( 'p', { class: 'wpscb-help', text: __( 'The code works once. If it expired, go back one step and continue again to get a new one.', 'social-chat-buttons' ) } ),
-					tg.last_error ? notice( tg.last_error, 'error' ) : null,
-					h(
-						'div',
-						{ class: 'wpscb-step-actions' },
-						button( __( 'Back', 'social-chat-buttons' ), {
-							variant: 'outline',
-							small: true,
-							onClick: function () {
-								ui.modeConfirmed = false;
-								render();
-								syncPolling();
-							},
-						} )
-					)
-				);
-			}
-
-			function linkSummary() {
-				return h( 'p', {
-					class: 'wpscb-step-summary',
-					text: sprintf(
-						/* translators: %s: Telegram chat or group title. */
-						__( 'Linked to “%s”.', 'social-chat-buttons' ),
-						tg.chat_title || tg.chat_id || ''
-					),
-				} );
-			}
-
-			/* Step 4 — done */
-			function doneBody() {
-				var testBtn = button( __( 'Send test message', 'social-chat-buttons' ), {
-					onClick: function () {
-						setBusy( testBtn, true, __( 'Sending…', 'social-chat-buttons' ) );
-						api( 'admin/channels/telegram/test', 'POST', {} )
-							.then( function ( res ) {
-								toast( ( res && res.message ) || __( 'Test message sent.', 'social-chat-buttons' ), res && res.ok === false ? 'error' : 'success' );
-							} )
-							.catch( function ( err ) {
-								toast( errMsg( err ), 'error' );
-							} )
-							.then( function () {
-								setBusy( testBtn, false );
-							} );
-					},
-				} );
-				var disconnectBtn = button( __( 'Disconnect', 'social-chat-buttons' ), {
-					variant: 'outline',
-					className: 'wpscb-btn-danger-outline',
-					onClick: function () {
-						confirmDialog( {
-							title: __( 'Disconnect Telegram?', 'social-chat-buttons' ),
-							message: __( 'The bot token and chat link are removed. Website chats continue in the Inbox. You can connect again at any time.', 'social-chat-buttons' ),
-							confirmText: __( 'Disconnect', 'social-chat-buttons' ),
-							danger: true,
-						} ).then( function ( ok ) {
-							if ( ! ok ) {
-								return;
-							}
-							setBusy( disconnectBtn, true );
-							api( 'admin/channels/telegram/disconnect', 'POST', {} )
-								.then( function ( res ) {
-									ui.modeConfirmed = false;
-									ui.chosenMode = null;
-									setState( res );
-									toast( __( 'Telegram disconnected.', 'social-chat-buttons' ) );
-								} )
-								.catch( function ( err ) {
-									toast( errMsg( err ), 'error' );
-									setBusy( disconnectBtn, false );
-								} );
-						} );
-					},
-				} );
-				return h(
-					'div',
-					null,
-					h(
-						'p',
-						{ class: 'wpscb-success-line' },
-						fmt(
-							/* translators: 1: Telegram chat or group title, 2: bot username. */
-							__( 'Chats are delivered to %1$s via %2$s.', 'social-chat-buttons' ),
-							h( 'strong', { text: tg.chat_title || String( tg.chat_id || '' ) } ),
-							h( 'strong', { dir: 'ltr', text: tg.bot_username ? '@' + tg.bot_username : '' } )
-						)
-					),
-					h(
-						'p',
-						{ class: 'wpscb-help', text: tg.mode === 'private'
-							? __( 'Reply to the bot’s messages to answer visitors.', 'social-chat-buttons' )
-							: __( 'Each visitor gets a topic in the group. Agents just write in the topic; use Claim and Close buttons or /close.', 'social-chat-buttons' ) }
-					),
-					tg.last_error ? notice( tg.last_error, 'error' ) : null,
-					h( 'div', { class: 'wpscb-step-actions' }, testBtn, disconnectBtn )
-				);
-			}
-
-			function render() {
-				if ( ! tg ) {
-					replaceContent( wizard, h( 'li', null, spinner() ) );
-					return;
-				}
-				var s = step();
-				clear( wizard );
-				wizard.appendChild(
-					stepItem( 1, __( 'Create a bot and paste its token', 'social-chat-buttons' ), {
-						body: tokenBody,
-						summary: function () {
-							return ui.replaceToken && s < 4 ? tokenBody() : tokenSummary();
-						},
-					} )
-				);
-				wizard.appendChild( stepItem( 2, __( 'Choose how your team answers', 'social-chat-buttons' ), { body: modeBody, summary: modeSummary } ) );
-				wizard.appendChild( stepItem( 3, __( 'Link the chat', 'social-chat-buttons' ), { body: linkBody, summary: linkSummary } ) );
-				wizard.appendChild( stepItem( 4, __( 'Done — test the connection', 'social-chat-buttons' ), { body: doneBody } ) );
-				renderAdvanced();
-			}
-
-			/* Advanced */
-			var advRendered = false;
-			var advControls = {};
-			var advStatus = h( 'div', { class: 'wpscb-adv-status' } );
-			function renderAdvanced() {
-				if ( ! advRendered ) {
-					advRendered = true;
-					var webhookExplain = h( 'p', { class: 'wpscb-setting-description wpscb-wide-desc', text: __( 'Webhook: Telegram pushes messages to your site instantly (needs public HTTPS). Polling: your site asks Telegram for new messages every minute via WP-Cron and while visitors are chatting — use it on local or firewalled hosts without public HTTPS.', 'social-chat-buttons' ) } );
-					var modeGroup = radioGroup( uid( 'wpscb-tg-um' ), [
-						{ value: 'webhook', label: __( 'Webhook (recommended)', 'social-chat-buttons' ) },
-						{ value: 'polling', label: __( 'Polling', 'social-chat-buttons' ) },
-					], tg.update_mode || 'webhook', null, __( 'Update mode', 'social-chat-buttons' ) );
-					var apiId = uid( 'wpscb-tg-api' );
-					var apiInput = h( 'input', { type: 'url', id: apiId, class: 'wpscb-input wpscb-input-wide', dir: 'ltr', placeholder: 'https://api.telegram.org', value: tg.api_base || '' } );
-					advControls.mode = modeGroup;
-					advControls.api = apiInput;
-					var advErr = h( 'p', { class: 'wpscb-field-msg is-error', role: 'alert', hidden: true } );
-					var saveBtn = button( __( 'Save advanced settings', 'social-chat-buttons' ), {
-						variant: 'outline',
-						onClick: function () {
-							var base = apiInput.value.trim().replace( /\/+$/, '' );
-							advErr.hidden = true;
-							if ( base && ! /^https:\/\//i.test( base ) ) {
-								advErr.textContent = __( 'The API base must start with https://.', 'social-chat-buttons' );
-								advErr.hidden = false;
-								return;
-							}
-							setBusy( saveBtn, true, __( 'Saving…', 'social-chat-buttons' ) );
-							api( 'admin/channels/telegram', 'POST', { update_mode: modeGroup.getValue() || 'webhook', api_base: base } )
-								.then( function ( res ) {
-									setState( res );
-									toast( __( 'Advanced settings saved.', 'social-chat-buttons' ) );
-								} )
-								.catch( function ( err ) {
-									advErr.textContent = errMsg( err );
-									advErr.hidden = false;
-								} )
-								.then( function () {
-									setBusy( saveBtn, false );
-								} );
-						},
-					} );
-					replaceContent(
-						advanced,
-						h( 'summary', { text: __( 'Advanced', 'social-chat-buttons' ) } ),
-						h(
-							'div',
-							{ class: 'wpscb-adv-body' },
-							h( 'div', { class: 'wpscb-setting-row is-stacked' }, h( 'div', { class: 'wpscb-setting-text' }, h( 'span', { class: 'wpscb-setting-label', text: __( 'Update mode', 'social-chat-buttons' ) } ), webhookExplain ), modeGroup ),
-							h(
-								'div',
-								{ class: 'wpscb-setting-row is-stacked' },
-								h(
-									'div',
-									{ class: 'wpscb-setting-text' },
-									h( 'label', { for: apiId, text: __( 'Telegram API base URL', 'social-chat-buttons' ) } ),
-									h(
-										'p',
-										{ class: 'wpscb-setting-description wpscb-wide-desc' },
-										fmt(
-											/* translators: %s: path to the relay README file inside the plugin. */
-											__( 'Leave empty to use https://api.telegram.org. If your host cannot reach Telegram, deploy the optional free Cloudflare Worker relay described in %s (inside the plugin folder) and paste its URL here.', 'social-chat-buttons' ),
-											h( 'code', { text: 'cloudflare/telegram-relay/README.md' } )
-										)
-									)
-								),
-								apiInput
-							),
-							advStatus,
-							advErr,
-							h( 'div', { class: 'wpscb-step-actions' }, saveBtn )
-						)
-					);
-				} else if ( ! advanced.contains( document.activeElement ) ) {
-					advControls.api.value = tg.api_base || '';
-					Array.prototype.forEach.call( advControls.mode.querySelectorAll( 'input' ), function ( i ) {
-						i.checked = i.value === ( tg.update_mode || 'webhook' );
-					} );
-				}
-
-				var rows = [];
-				if ( ( tg.update_mode || 'webhook' ) === 'webhook' && tg.webhook_url ) {
-					rows.push(
-						h(
-							'div',
-							{ class: 'wpscb-kv' },
-							h( 'span', { class: 'wpscb-kv-label', text: __( 'Webhook URL', 'social-chat-buttons' ) } ),
-							h( 'code', { class: 'wpscb-code', dir: 'ltr', text: tg.webhook_url } ),
-							tg.configured
-								? pill( tg.webhook_ok ? __( 'Webhook active', 'social-chat-buttons' ) : __( 'Webhook not registered', 'social-chat-buttons' ), tg.webhook_ok ? 'ok' : 'warning' )
-								: null
-						)
-					);
-				}
-				if ( tg.last_error ) {
-					rows.push(
-						h(
-							'div',
-							{ class: 'wpscb-kv' },
-							h( 'span', { class: 'wpscb-kv-label', text: __( 'Last error', 'social-chat-buttons' ) } ),
-							h( 'span', { class: 'wpscb-kv-error', text: tg.last_error } )
-						)
-					);
-				}
-				replaceContent( advStatus, rows );
-			}
-
-			api( 'admin/channels/telegram' )
-				.then( setState )
-				.catch( function ( err ) {
-					replaceContent( wizard, h( 'li', null, notice( errMsg( err ), 'error' ) ) );
-				} );
-			render();
-
-			return {
-				onShow: function () {
-					visible = true;
-					syncPolling();
-				},
-				onHide: function () {
-					visible = false;
-					syncPolling();
-				},
-			};
-		}
-
 		/* ---------------- Email tab ---------------- */
 		function EmailTab( panel ) {
 			var noticeWrap = h( 'div' );
@@ -4002,6 +4113,9 @@
 			var resultEl = h( 'div', { 'aria-live': 'polite' } );
 			var testBtn = button( __( 'Send test email', 'social-chat-buttons' ), {
 				onClick: function () {
+					if ( isBusy( testBtn ) ) {
+						return;
+					}
 					clear( resultEl );
 					setBusy( testBtn, true, __( 'Sending…', 'social-chat-buttons' ) );
 					api( 'admin/channels/email/test', 'POST', {} )

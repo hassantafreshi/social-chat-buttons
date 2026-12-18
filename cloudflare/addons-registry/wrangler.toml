@@ -1,0 +1,22 @@
+# Social Chat Buttons add-on registry: serves manifest.json and the add-on zips from R2.
+# Contract: docs/addons-distribution.md. See README.md for setup, publishing and deploys.
+# No account_id here on purpose: wrangler uses the account you are logged in to.
+name = "wpscb-addons-registry"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+# Gives you https://wpscb-addons-registry.<your-subdomain>.workers.dev
+workers_dev = true
+
+# The registry logs nothing (no IPs, no request logs).
+[observability]
+enabled = false
+
+[[r2_buckets]]
+binding = "ADDONS"
+bucket_name = "wpscb-addons"
+
+# Production custom domain. The zone (whitestudio.team) must be on the same Cloudflare account.
+# routes = [
+#   { pattern = "addons.whitestudio.team", custom_domain = true }
+# ]

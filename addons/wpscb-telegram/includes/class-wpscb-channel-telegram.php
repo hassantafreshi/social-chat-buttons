@@ -1,4 +1,14 @@
 <?php
+/**
+ * Telegram channel for Social Chat Buttons live chat.
+ *
+ * Moved out of the core plugin (2.0.0) unchanged: same option (wpscb_telegram), same REST routes
+ * (wpscb/v1/admin/channels/telegram*, wpscb/v1/telegram/webhook) and same hooks, so data saved by
+ * core 2.0 keeps working.
+ *
+ * @package WPSCB_Telegram
+ */
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; }
 
@@ -108,14 +118,14 @@ class WPSCB_Channel_Telegram {
 			return array(
 				'configured'  => false,
 				'status'      => 'not_configured',
-				'status_text' => __( 'Connect your bot', 'social-chat-buttons' ),
+				'status_text' => __( 'Connect your bot', 'wpscb-telegram' ),
 			);
 		}
 		if ( empty( $s['chat_id'] ) ) {
 			return array(
 				'configured'  => false,
 				'status'      => 'not_configured',
-				'status_text' => __( 'Waiting for /link in Telegram', 'social-chat-buttons' ),
+				'status_text' => __( 'Waiting for /link in Telegram', 'wpscb-telegram' ),
 			);
 		}
 		if ( '' !== $s['last_error'] ) {
@@ -129,7 +139,7 @@ class WPSCB_Channel_Telegram {
 			'configured'  => true,
 			'status'      => 'ok',
 			/* translators: %s: Telegram chat title */
-			'status_text' => sprintf( __( 'Connected to %s', 'social-chat-buttons' ), $s['chat_title'] ),
+			'status_text' => sprintf( __( 'Connected to %s', 'wpscb-telegram' ), $s['chat_title'] ),
 		);
 	}
 
@@ -144,7 +154,7 @@ class WPSCB_Channel_Telegram {
 		$s     = self::state();
 		$token = null === $token ? self::token() : $token;
 		if ( '' === $token ) {
-			return new WP_Error( 'tg_not_configured', __( 'Telegram is not connected.', 'social-chat-buttons' ) );
+			return new WP_Error( 'tg_not_configured', __( 'Telegram is not connected.', 'wpscb-telegram' ) );
 		}
 		$base = untrailingslashit( $s['api_base'] ? $s['api_base'] : 'https://api.telegram.org' );
 		$res  = wp_remote_post(
@@ -160,14 +170,14 @@ class WPSCB_Channel_Telegram {
 				'tg_http',
 				sprintf(
 				/* translators: %s: technical error message */
-					__( 'Could not reach Telegram (%s). If your host blocks Telegram, use a relay in Advanced settings.', 'social-chat-buttons' ),
+					__( 'Could not reach Telegram (%s). If your host blocks Telegram, use a relay in Advanced settings.', 'wpscb-telegram' ),
 					$res->get_error_message()
 				)
 			);
 		}
 		$body = json_decode( wp_remote_retrieve_body( $res ), true );
 		if ( ! is_array( $body ) ) {
-			return new WP_Error( 'tg_bad_response', __( 'Unexpected response from Telegram.', 'social-chat-buttons' ) );
+			return new WP_Error( 'tg_bad_response', __( 'Unexpected response from Telegram.', 'wpscb-telegram' ) );
 		}
 		if ( empty( $body['ok'] ) ) {
 			// A basic group was upgraded to a supergroup (e.g. Topics enabled): follow the new id.
@@ -239,7 +249,7 @@ class WPSCB_Channel_Telegram {
 			return $conv['visitor_name'];
 		}
 		/* translators: %d: conversation number */
-		return sprintf( __( 'Visitor #%d', 'social-chat-buttons' ), $conv['id'] );
+		return sprintf( __( 'Visitor #%d', 'wpscb-telegram' ), $conv['id'] );
 	}
 
 	private static function base_params( $conv ) {
@@ -316,8 +326,8 @@ class WPSCB_Channel_Telegram {
 			$lines[] = '👥 ' . implode( ' ', array_map( array( __CLASS__, 'mention' ), $notify ) );
 		}
 		$lines[] = empty( $conv['tg_thread_id'] )
-			? '<i>' . self::h( __( 'Reply to a visitor message (swipe → Reply) to answer.', 'social-chat-buttons' ) ) . '</i>'
-			: '<i>' . self::h( __( 'Write in this topic to answer the visitor.', 'social-chat-buttons' ) ) . '</i>';
+			? '<i>' . self::h( __( 'Reply to a visitor message (swipe → Reply) to answer.', 'wpscb-telegram' ) ) . '</i>'
+			: '<i>' . self::h( __( 'Write in this topic to answer the visitor.', 'wpscb-telegram' ) ) . '</i>';
 
 		$params                 = self::base_params( $conv );
 		$params['text']         = implode( "\n", $lines );
@@ -336,13 +346,13 @@ class WPSCB_Channel_Telegram {
 		$buttons = array();
 		if ( 'open' === $conv['status'] && empty( $conv['assigned_agent_id'] ) ) {
 			$buttons[] = array(
-				'text'          => '✋ ' . __( 'Claim', 'social-chat-buttons' ),
+				'text'          => '✋ ' . __( 'Claim', 'wpscb-telegram' ),
 				'callback_data' => 'claim:' . (int) $conv['id'],
 			);
 		}
 		if ( 'open' === $conv['status'] ) {
 			$buttons[] = array(
-				'text'          => '✅ ' . __( 'Close', 'social-chat-buttons' ),
+				'text'          => '✅ ' . __( 'Close', 'wpscb-telegram' ),
 				'callback_data' => 'close:' . (int) $conv['id'],
 			);
 		}
@@ -410,7 +420,7 @@ class WPSCB_Channel_Telegram {
 		}
 		if ( 'closed' === $conv['status'] || 'spam' === $conv['status'] ) {
 			/* translators: %s: who closed the conversation */
-			$params['text'] = self::prefix( $conv ) . '🔒 ' . self::h( $actor ? sprintf( __( 'Closed by %s', 'social-chat-buttons' ), $actor ) : __( 'Conversation closed', 'social-chat-buttons' ) );
+			$params['text'] = self::prefix( $conv ) . '🔒 ' . self::h( $actor ? sprintf( __( 'Closed by %s', 'wpscb-telegram' ), $actor ) : __( 'Conversation closed', 'wpscb-telegram' ) );
 			self::send( 'sendMessage', $params );
 			if ( ! empty( $conv['tg_thread_id'] ) ) {
 				self::api(
@@ -431,7 +441,7 @@ class WPSCB_Channel_Telegram {
 					)
 				);
 			}
-			$params['text'] = self::prefix( $conv ) . '🔓 ' . self::h( __( 'Conversation reopened', 'social-chat-buttons' ) );
+			$params['text'] = self::prefix( $conv ) . '🔓 ' . self::h( __( 'Conversation reopened', 'wpscb-telegram' ) );
 			self::send( 'sendMessage', $params );
 		}
 		self::refresh_keyboard( $conv );
@@ -443,7 +453,7 @@ class WPSCB_Channel_Telegram {
 		}
 		$params = self::base_params( $conv );
 		/* translators: %s: agent name or @mention */
-		$params['text'] = self::prefix( $conv ) . '✋ ' . sprintf( self::h( __( 'Claimed by %s', 'social-chat-buttons' ) ), self::mention( $agent ) );
+		$params['text'] = self::prefix( $conv ) . '✋ ' . sprintf( self::h( __( 'Claimed by %s', 'wpscb-telegram' ) ), self::mention( $agent ) );
 		self::send( 'sendMessage', $params );
 		if ( ! empty( $conv['tg_thread_id'] ) ) {
 			self::api(
@@ -464,7 +474,7 @@ class WPSCB_Channel_Telegram {
 		}
 		$mentions       = array_map( array( __CLASS__, 'mention' ), WPSCB_Chat_Service::agents_to_notify( $conv ) );
 		$params         = self::base_params( $conv );
-		$params['text'] = self::prefix( $conv ) . '⏰ ' . self::h( __( 'The visitor is still waiting for an answer.', 'social-chat-buttons' ) ) . ( $mentions ? ' ' . implode( ' ', $mentions ) : '' );
+		$params['text'] = self::prefix( $conv ) . '⏰ ' . self::h( __( 'The visitor is still waiting for an answer.', 'wpscb-telegram' ) ) . ( $mentions ? ' ' . implode( ' ', $mentions ) : '' );
 		self::send( 'sendMessage', $params );
 	}
 
@@ -533,7 +543,7 @@ class WPSCB_Channel_Telegram {
 					'sendMessage',
 					array(
 						'chat_id' => $chat_id,
-						'text'    => '✅ ' . __( 'Connected! New chats from your website will appear here.', 'social-chat-buttons' ),
+						'text'    => '✅ ' . __( 'Connected! New chats from your website will appear here.', 'wpscb-telegram' ),
 					)
 				);
 			}
@@ -560,7 +570,7 @@ class WPSCB_Channel_Telegram {
 					'sendMessage',
 					array(
 						'chat_id' => $chat_id,
-						'text'    => __( 'To answer a visitor, reply to their message (swipe left → Reply).', 'social-chat-buttons' ),
+						'text'    => __( 'To answer a visitor, reply to their message (swipe left → Reply).', 'wpscb-telegram' ),
 					)
 				);
 			}
@@ -580,7 +590,7 @@ class WPSCB_Channel_Telegram {
 				array_merge(
 					self::base_params( $conv ),
 					array(
-						'text' => self::h( __( 'Only text messages are delivered to the website for now.', 'social-chat-buttons' ) ),
+						'text' => self::h( __( 'Only text messages are delivered to the website for now.', 'wpscb-telegram' ) ),
 					)
 				)
 			);
@@ -595,7 +605,7 @@ class WPSCB_Channel_Telegram {
 						self::base_params( $conv ),
 						array(
 							/* translators: %d: conversation number */
-							'text' => self::h( sprintf( __( 'Not delivered: this visitor has started a newer conversation (#%d). Please answer there.', 'social-chat-buttons' ), $newer['id'] ) ),
+							'text' => self::h( sprintf( __( 'Not delivered: this visitor has started a newer conversation (#%d). Please answer there.', 'wpscb-telegram' ), $newer['id'] ) ),
 						)
 					)
 				);
@@ -610,7 +620,7 @@ class WPSCB_Channel_Telegram {
 			$text,
 			array(
 				'agent_id'    => $agent ? $agent['id'] : 0,
-				'author'      => $author ? $author : __( 'Support', 'social-chat-buttons' ),
+				'author'      => $author ? $author : __( 'Support', 'wpscb-telegram' ),
 				'channel'     => 'telegram',
 				'external_id' => isset( $msg['message_id'] ) ? (string) $msg['message_id'] : '',
 			)
@@ -637,7 +647,7 @@ class WPSCB_Channel_Telegram {
 		}
 		$conv = WPSCB_Chat_Service::get_conversation( (int) $m[2] );
 		if ( ! $conv ) {
-			$answer( __( 'Conversation not found.', 'social-chat-buttons' ) );
+			$answer( __( 'Conversation not found.', 'wpscb-telegram' ) );
 			return;
 		}
 		$agent = WPSCB_Chat_Agents::find_by_telegram( isset( $from['id'] ) ? (int) $from['id'] : 0, isset( $from['username'] ) ? $from['username'] : '' );
@@ -645,21 +655,21 @@ class WPSCB_Channel_Telegram {
 
 		if ( 'close' === $m[1] ) {
 			WPSCB_Chat_Service::set_status( $conv, 'closed', $name );
-			$answer( __( 'Closed.', 'social-chat-buttons' ) );
+			$answer( __( 'Closed.', 'wpscb-telegram' ) );
 			return;
 		}
 		if ( ! $agent ) {
-			$answer( __( 'Add yourself on the Agents page in WordPress (with your Telegram username) to claim chats.', 'social-chat-buttons' ) );
+			$answer( __( 'Add yourself on the Agents page in WordPress (with your Telegram username) to claim chats.', 'wpscb-telegram' ) );
 			return;
 		}
 		if ( ! empty( $conv['assigned_agent_id'] ) && (int) $conv['assigned_agent_id'] !== (int) $agent['id'] ) {
 			$owner = WPSCB_Chat_Agents::get( $conv['assigned_agent_id'] );
 			/* translators: %s: agent name */
-			$answer( sprintf( __( 'Already claimed by %s.', 'social-chat-buttons' ), $owner ? $owner['name'] : '?' ) );
+			$answer( sprintf( __( 'Already claimed by %s.', 'wpscb-telegram' ), $owner ? $owner['name'] : '?' ) );
 			return;
 		}
 		WPSCB_Chat_Service::assign( $conv, $agent['id'] );
-		$answer( __( 'This chat is yours.', 'social-chat-buttons' ) );
+		$answer( __( 'This chat is yours.', 'wpscb-telegram' ) );
 	}
 
 	/** Polling mode (cron / admin screens): fetch updates at most every 4 seconds. */
@@ -698,7 +708,15 @@ class WPSCB_Channel_Telegram {
 		self::poll_once( 3 );
 	}
 
-	public static function poll_once( $timeout = 8 ) {
+	/**
+	 * Fetch and process one batch of updates.
+	 *
+	 * @param int  $timeout       HTTP timeout in seconds.
+	 * @param bool $record_errors Whether a failure is stored in last_error (which pauses visitor
+	 *                            polling until a later poll succeeds). Opportunistic polls pass false.
+	 * @return int Number of updates processed.
+	 */
+	public static function poll_once( $timeout = 8, $record_errors = true ) {
 		$s       = self::state();
 		$updates = self::api(
 			'getUpdates',
@@ -712,7 +730,9 @@ class WPSCB_Channel_Telegram {
 			$timeout
 		);
 		if ( is_wp_error( $updates ) ) {
-			self::patch( array( 'last_error' => $updates->get_error_message() ) );
+			if ( $record_errors ) {
+				self::patch( array( 'last_error' => $updates->get_error_message() ) );
+			}
 			return 0;
 		}
 		if ( '' !== $s['last_error'] ) {
@@ -751,6 +771,16 @@ class WPSCB_Channel_Telegram {
 				array(
 					'methods'             => WP_REST_Server::READABLE,
 					'callback'            => function () {
+						// While the wizard waits for "/link CODE" in polling mode, fetch updates here
+						// so linking does not depend on WP-Cron. This uses its own short lock (not the
+						// cron/visitor lock), a timeout long enough for relays and cold TLS, and does not
+						// record failures in last_error, so a slow opportunistic poll never pauses
+						// visitor polling.
+						$s = WPSCB_Channel_Telegram::state();
+						if ( 'polling' === $s['update_mode'] && '' !== $s['token'] && empty( $s['chat_id'] ) && '' !== $s['link_code'] && ! get_transient( 'wpscb_tg_link_poll_lock' ) ) {
+							set_transient( 'wpscb_tg_link_poll_lock', 1, 3 );
+							WPSCB_Channel_Telegram::poll_once( 4, false );
+						}
 						return rest_ensure_response( WPSCB_Channel_Telegram::to_api() );
 					},
 					'permission_callback' => $can_manage,
@@ -801,8 +831,10 @@ class WPSCB_Channel_Telegram {
 			if ( '' === $base ) {
 				$base = 'https://api.telegram.org';
 			}
-			if ( 0 !== strpos( $base, 'https://' ) ) {
-				return new WP_Error( 'invalid_api_base', __( 'The API base must start with https://', 'social-chat-buttons' ), array( 'status' => 400 ) );
+			// Plain http is only accepted on local/development sites (e.g. a mock Bot API for tests).
+			$allow_http = in_array( wp_get_environment_type(), array( 'local', 'development' ), true );
+			if ( 0 !== strpos( $base, 'https://' ) && ! ( $allow_http && 0 === strpos( $base, 'http://' ) ) ) {
+				return new WP_Error( 'invalid_api_base', __( 'The API base must start with https://', 'wpscb-telegram' ), array( 'status' => 400 ) );
 			}
 			$s = self::patch( array( 'api_base' => untrailingslashit( $base ) ) );
 		}
@@ -813,7 +845,7 @@ class WPSCB_Channel_Telegram {
 		if ( isset( $p['token'] ) && '' !== trim( (string) $p['token'] ) ) {
 			$token = trim( (string) $p['token'] );
 			if ( ! preg_match( '/^\d{5,15}:[A-Za-z0-9_-]{30,64}$/', $token ) ) {
-				return new WP_Error( 'invalid_token', __( 'That does not look like a bot token from @BotFather (e.g. 123456:ABC-DEF…).', 'social-chat-buttons' ), array( 'status' => 400 ) );
+				return new WP_Error( 'invalid_token', __( 'That does not look like a bot token from @BotFather (e.g. 123456:ABC-DEF…).', 'wpscb-telegram' ), array( 'status' => 400 ) );
 			}
 			$me = self::api( 'getMe', array(), $token );
 			if ( is_wp_error( $me ) ) {
@@ -858,7 +890,7 @@ class WPSCB_Channel_Telegram {
 					array(
 						'update_mode' => 'polling',
 						'webhook_ok'  => false,
-						'last_error'  => __( 'Your site is not served over HTTPS, so polling mode is used instead of a webhook.', 'social-chat-buttons' ),
+						'last_error'  => __( 'Your site is not served over HTTPS, so polling mode is used instead of a webhook.', 'wpscb-telegram' ),
 					)
 				);
 				return;
@@ -906,7 +938,7 @@ class WPSCB_Channel_Telegram {
 			return rest_ensure_response(
 				array(
 					'ok'      => false,
-					'message' => __( 'Connect the bot and link a chat first.', 'social-chat-buttons' ),
+					'message' => __( 'Connect the bot and link a chat first.', 'wpscb-telegram' ),
 				)
 			);
 		}
@@ -917,7 +949,7 @@ class WPSCB_Channel_Telegram {
 			'sendMessage',
 			array(
 				'chat_id' => (int) $s['chat_id'],
-				'text'    => '🧪 ' . __( 'Test message from your website. Live chat is connected.', 'social-chat-buttons' ),
+				'text'    => '🧪 ' . __( 'Test message from your website. Live chat is connected.', 'wpscb-telegram' ),
 			)
 		);
 		if ( is_wp_error( $r ) ) {
@@ -939,7 +971,7 @@ class WPSCB_Channel_Telegram {
 		return rest_ensure_response(
 			array(
 				'ok'      => true,
-				'message' => __( 'Test message sent. Check Telegram.', 'social-chat-buttons' ),
+				'message' => __( 'Test message sent. Check Telegram.', 'wpscb-telegram' ),
 			)
 		);
 	}

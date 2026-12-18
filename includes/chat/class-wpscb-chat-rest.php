@@ -228,6 +228,24 @@ class WPSCB_Chat_REST {
 		);
 		register_rest_route(
 			self::NS,
+			'/admin/addons/activate',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'admin_activate_addon' ),
+				'permission_callback' => function () {
+					return current_user_can( 'activate_plugins' );
+				},
+				'args'                => array(
+					'key' => array(
+						'type'              => 'string',
+						'required'          => true,
+						'sanitize_callback' => 'sanitize_key',
+					),
+				),
+			)
+		);
+		register_rest_route(
+			self::NS,
 			'/admin/settings/chat',
 			array(
 				array(
@@ -713,7 +731,21 @@ class WPSCB_Chat_REST {
 	}
 
 	public function admin_modules() {
-		return rest_ensure_response( array( 'items' => WPSCB_Chat_Modules::all() ) );
+		return rest_ensure_response(
+			array(
+				'items'     => WPSCB_Addons_Catalog::module_items(),
+				'installer' => WPSCB_Addons_Catalog::installer(),
+			)
+		);
+	}
+
+	/** Activate an already installed add-on plugin (core never installs code). */
+	public function admin_activate_addon( WP_REST_Request $request ) {
+		$res = WPSCB_Addons_Catalog::activate( sanitize_key( (string) $request->get_param( 'key' ) ) );
+		if ( is_wp_error( $res ) ) {
+			return $res;
+		}
+		return rest_ensure_response( array( 'module' => $res ) );
 	}
 
 	public function admin_toggle_module( WP_REST_Request $request ) {
@@ -721,7 +753,8 @@ class WPSCB_Chat_REST {
 		if ( is_wp_error( $res ) ) {
 			return $res;
 		}
-		return rest_ensure_response( array( 'module' => $res ) );
+		$item = WPSCB_Addons_Catalog::module_item( $res['key'] );
+		return rest_ensure_response( array( 'module' => $item ? $item : $res ) );
 	}
 
 	public function admin_get_settings() {

@@ -6,16 +6,9 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 
 global $wpdb;
 
-// Tell Telegram to stop sending updates to this site.
-$wpscb_tg = get_option( 'wpscb_telegram', array() );
-if ( is_array( $wpscb_tg ) && ! empty( $wpscb_tg['token'] ) ) {
-	require_once __DIR__ . '/includes/chat/class-wpscb-chat-crypto.php';
-	$wpscb_token = WPSCB_Chat_Crypto::decrypt( $wpscb_tg['token'] );
-	$wpscb_base  = ! empty( $wpscb_tg['api_base'] ) ? untrailingslashit( $wpscb_tg['api_base'] ) : 'https://api.telegram.org';
-	if ( '' !== $wpscb_token ) {
-		wp_remote_post( $wpscb_base . '/bot' . $wpscb_token . '/deleteWebhook', array( 'timeout' => 5 ) );
-	}
-}
+// Local clean-up only: this file makes no remote requests. The Telegram add-on's own
+// uninstall.php removes its webhook; here we only delete leftover local data
+// (the wpscb_telegram option below and the wpscb_tg_retry cron event at the end).
 
 $wpscb_options = array(
 	'wpscb_contacts',

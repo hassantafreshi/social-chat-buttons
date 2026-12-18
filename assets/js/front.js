@@ -145,6 +145,22 @@ document.addEventListener( 'DOMContentLoaded', function() {
     const wpscb_chatIcon = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/></svg>';
 
 
+    /** '#ffffff' or '#111827', whichever reads better on the average of two hex colours (WCAG luminance). */
+    function wpscb_readableOn(a, b){
+        function lum(hex){
+            var m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(hex||'').trim());
+            if(!m){ return 0; }
+            var h = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1];
+            return [0, 2, 4].map(function(i){
+                var c = parseInt(h.substr(i, 2), 16) / 255;
+                return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+            }).reduce(function(acc, c, i){ return acc + c * [0.2126, 0.7152, 0.0722][i]; }, 0);
+        }
+        var L = (lum(a) + lum(b)) / 2;
+        // Contrast against white vs. against near-black; pick the higher one.
+        return (1.05 / (L + 0.05)) >= ((L + 0.05) / (0.0146 + 0.05)) ? '#ffffff' : '#111827';
+    }
+
     function wpscb_getNetworkIcon(network){
         const svg = {
             whatsapp: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#25D366" d="M12 2a10 10 0 0 0-8.66 15.06L2 22l4.94-1.3A10 10 0 1 0 12 2Z"/><path fill="#fff" d="M9.5 7.9c-.2-.4-.4-.4-.6-.4h-.5c-.2 0-.4 0-.6.3-.2.3-.8.7-.8 1.8s.8 2.1 1 2.2c.1.1 1.6 2.6 4 3.5 2 .8 2.4.7 2.8.6.4-.1 1.4-.6 1.6-1.3.2-.6.2-1.2.1-1.3-.1-.1-.2-.2-.5-.3s-1.4-.7-1.6-.7-.4-.1-.6.2c-.2.3-.7.8-.8.9-.1.1-.3.1-.5 0s-1-.4-1.9-1.2c-.7-.6-1.2-1.4-1.3-1.6-.1-.2 0-.4.1-.5s.3-.3.4-.5c.1-.2.2-.3.3-.5.1-.2 0-.4 0-.5-.1-.1-.5-1.3-.7-1.7Z"/></svg>',
@@ -262,7 +278,9 @@ document.addEventListener( 'DOMContentLoaded', function() {
         css += '--wpscb-popup-header-end:'+(wpscb_advanced.popup_header_color_end||'#d63384')+';';
         css += '--wpscb-popup-text:'+(wpscb_advanced.popup_text_color||'#212529')+';';
         css += '--wpscb-popup-label:'+(wpscb_advanced.popup_label_color||'#6c757d')+';';
-        css += '--wpscb-popup-header-text:'+(wpscb_advanced.popup_label_color||'#ffffff')+';';
+        // Header text must stay readable on the header gradient (it used to reuse the label colour,
+        // a mid grey, which was nearly invisible on the default purple header).
+        css += '--wpscb-popup-header-text:'+wpscb_readableOn(wpscb_advanced.popup_header_color||'#6610f2', wpscb_advanced.popup_header_color_end||'#d63384')+';';
         css += '--wpscb-contact-bg:'+(wpscb_advanced.contact_bg_color||'#f8f9fa')+';';
         css += '--wpscb-contact-hover:'+(wpscb_advanced.contact_hover_color||'#e2e8f0')+';';
         css += '}';

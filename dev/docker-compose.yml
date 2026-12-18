@@ -10,11 +10,19 @@ x-wp-env: &wp-env
   WORDPRESS_DB_USER: wordpress
   WORDPRESS_DB_PASSWORD: wordpress
   WORDPRESS_DEBUG: '1'
+  # Ed25519 public key of your local add-on signing key (php bin/build-addons.php prints it).
+  # Empty = the key baked into the Add-on Manager. Dev only.
+  WPSCB_AM_PUBLIC_KEY: ${WPSCB_AM_PUBLIC_KEY:-}
   WORDPRESS_CONFIG_EXTRA: |
     define( 'WP_ENVIRONMENT_TYPE', 'local' );
     define( 'WP_DEBUG_LOG', true );
     define( 'WP_DEBUG_DISPLAY', false );
     define( 'SCRIPT_DEBUG', true );
+    // Local add-on registry: `npx wrangler dev` in cloudflare/addons-registry on the host (port 8787).
+    define( 'WPSCB_ADDONS_URL', 'http://host.docker.internal:8787/v1/' );
+    if ( '' !== (string) getenv( 'WPSCB_AM_PUBLIC_KEY' ) ) {
+      define( 'WPSCB_AM_PUBLIC_KEY', (string) getenv( 'WPSCB_AM_PUBLIC_KEY' ) );
+    }
 
 services:
   db:
@@ -43,6 +51,10 @@ services:
     # also works for server-side loopback requests (WP-Cron, Site Health, Telegram polling).
     ports:
       - '8088:8088'
+    # Reach services on the host: the add-on registry (wrangler dev, :8787) and the mock
+    # Telegram Bot API (dev/mock-telegram, :8081).
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     command:
       - bash
       - -c
@@ -63,6 +75,8 @@ services:
       - db
       - wordpress
     user: '33:33' # www-data of the Apache image, so files written by WP-CLI stay writable
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     environment:
       <<: *wp-env
       HOME: /tmp

@@ -1,0 +1,15 @@
+{
+  "name": "wpscb-addons-registry",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloudflare Worker that serves the Social Chat Buttons add-on manifest and zips from R2.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8787 --persist-to ../../.wrangler/state",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  }
+}

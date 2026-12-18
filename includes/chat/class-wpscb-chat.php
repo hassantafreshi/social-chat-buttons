@@ -8,12 +8,12 @@ require_once $wpscb_chat_dir . 'class-wpscb-chat-db.php';
 require_once $wpscb_chat_dir . 'class-wpscb-chat-schedule.php';
 require_once $wpscb_chat_dir . 'class-wpscb-chat-settings.php';
 require_once $wpscb_chat_dir . 'class-wpscb-chat-modules.php';
+require_once $wpscb_chat_dir . 'class-wpscb-chat-addons.php';
 require_once $wpscb_chat_dir . 'class-wpscb-chat-agents.php';
 require_once $wpscb_chat_dir . 'class-wpscb-chat-service.php';
 require_once $wpscb_chat_dir . 'class-wpscb-chat-rest.php';
 require_once $wpscb_chat_dir . 'class-wpscb-chat-privacy.php';
 require_once $wpscb_chat_dir . 'channels/class-wpscb-channel-email.php';
-require_once $wpscb_chat_dir . 'channels/class-wpscb-channel-telegram.php';
 unset( $wpscb_chat_dir );
 
 /**
@@ -33,7 +33,6 @@ class WPSCB_Chat {
 	private function __construct() {
 		new WPSCB_Chat_REST();
 		new WPSCB_Channel_Email();
-		new WPSCB_Channel_Telegram();
 		new WPSCB_Chat_Privacy();
 
 		add_filter( 'cron_schedules', array( $this, 'cron_schedules' ) ); // phpcs:ignore WordPress.WP.CronInterval.CronSchedulesInterval -- Unanswered-chat alerts need minute precision; the job is a cheap indexed query.
@@ -244,7 +243,7 @@ class WPSCB_Chat {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
-		$this->render_app( __( 'Add-ons', 'social-chat-buttons' ), __( 'Free add-ons included with the plugin. Turn on what you need.', 'social-chat-buttons' ), 'wpscb-addons-app' );
+		$this->render_app( __( 'Add-ons', 'social-chat-buttons' ), __( 'Turn on the free add-ons you need. Some add-ons are separate free plugins you download and install yourself.', 'social-chat-buttons' ), 'wpscb-addons-app' );
 	}
 
 	public function admin_assets( $hook ) {
@@ -271,20 +270,31 @@ class WPSCB_Chat {
 		wp_enqueue_style( 'wpscb-admin-chat', WPSCB_PLUGIN_URL . 'assets/css/admin-chat.css', array( 'wpscb-admin' ), WPSCB_VERSION . ( file_exists( $css ) ? '.' . filemtime( $css ) : '' ) );
 		wp_enqueue_script( 'wpscb-admin-chat', WPSCB_PLUGIN_URL . 'assets/js/admin-chat.js', array( 'wp-api-fetch', 'wp-i18n' ), WPSCB_VERSION . ( file_exists( $js ) ? '.' . filemtime( $js ) : '' ), true );
 		wp_set_script_translations( 'wpscb-admin-chat', 'social-chat-buttons', WPSCB_PLUGIN_DIR . 'languages' );
-		wp_localize_script(
-			'wpscb-admin-chat',
-			'WPSCB_CHAT_ADMIN',
-			array(
-				'page'          => $page,
-				'restPath'      => '/wpscb/v1/',
-				'siteTimezone'  => wp_timezone_string(),
-				'timezones'     => timezone_identifiers_list(),
-				'canManage'     => current_user_can( 'manage_options' ),
-				'currentUserId' => get_current_user_id(),
-				'adminUrl'      => admin_url(),
-				'addonsUrl'     => admin_url( 'admin.php?page=wpscb_addons' ),
-				'isRtl'         => is_rtl(),
-			)
+		$defs   = WPSCB_Chat_Modules::definitions();
+		$config = array(
+			'page'              => $page,
+			'restPath'          => '/wpscb/v1/',
+			'siteTimezone'      => wp_timezone_string(),
+			'timezones'         => timezone_identifiers_list(),
+			'canManage'         => current_user_can( 'manage_options' ),
+			'canActivate'       => current_user_can( 'activate_plugins' ),
+			'canInstall'        => current_user_can( 'install_plugins' ),
+			'currentUserId'     => get_current_user_id(),
+			'adminUrl'          => admin_url(),
+			'addonsUrl'         => admin_url( 'admin.php?page=wpscb_addons' ),
+			'pluginUploadUrl'   => admin_url( 'plugin-install.php?tab=upload' ),
+			'isRtl'             => is_rtl(),
+			'telegramAvailable' => isset( $defs['telegram'] ),
 		);
+
+		/**
+		 * Filters the WPSCB_CHAT_ADMIN config of the live chat admin screens.
+		 * Add-ons use it to announce themselves (e.g. `telegramAvailable`).
+		 *
+		 * @param array  $config Config passed to admin-chat.js.
+		 * @param string $page   Screen: inbox, agents or addons.
+		 */
+		$config = apply_filters( 'wpscb_chat_admin_config', $config, $page );
+		wp_localize_script( 'wpscb-admin-chat', 'WPSCB_CHAT_ADMIN', is_array( $config ) ? $config : array() );
 	}
 }

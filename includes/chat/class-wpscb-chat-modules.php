@@ -3,8 +3,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; }
 
 /**
- * Registry of bundled add-ons ("modules"). Every module ships inside the plugin and is only
- * switched on/off here — nothing is downloaded from external servers (WordPress.org guideline 8).
+ * Registry of add-ons ("modules"). Bundled modules ship inside the plugin and are only switched
+ * on/off here. Separately installed add-on plugins (e.g. Telegram) register their module through
+ * the `wpscb_modules` filter; core never downloads code (WordPress.org guideline 8).
+ * See WPSCB_Addons_Catalog for the catalog of those add-ons.
  */
 class WPSCB_Chat_Modules {
 
@@ -17,13 +19,6 @@ class WPSCB_Chat_Modules {
 				'description'  => __( 'Let visitors chat with your team inside your site. Includes the Inbox, agents and schedules.', 'social-chat-buttons' ),
 				'requires'     => array(),
 				'settings_tab' => 'live_chat',
-				'default'      => false,
-			),
-			'telegram'         => array(
-				'name'         => __( 'Telegram', 'social-chat-buttons' ),
-				'description'  => __( 'Receive and answer site chats in a Telegram group (one topic per visitor) or in a private chat with your bot. Free.', 'social-chat-buttons' ),
-				'requires'     => array( 'live_chat' ),
-				'settings_tab' => 'telegram',
 				'default'      => false,
 			),
 			'email'            => array(

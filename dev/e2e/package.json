@@ -1,0 +1,9 @@
+{
+  "name": "wpscb-e2e",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end QA flow with screenshots (desktop + mobile) for the Cloudflare add-on install process.",
+  "devDependencies": {
+    "playwright-core": "1.66.0"
+  }
+}

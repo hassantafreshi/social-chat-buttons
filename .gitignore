@@ -5,3 +5,6 @@ screenshots/banner.psd
 /.keys/
 node_modules/
 .wrangler/
+
+# Local QA screenshots
+/qa-screenshots/

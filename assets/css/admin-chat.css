@@ -54,9 +54,14 @@
 /* ---------- Buttons (extend admin.css .wpscb-btn) ---------- */
 .wpscb-chat-admin .wpscb-btn { font-size: 13px; font-weight: 600; justify-content: center; }
 .wpscb-chat-admin .wpscb-btn[disabled] { opacity: .55; cursor: not-allowed; transform: none; }
+/* Busy (setBusy): looks disabled but stays focusable so keyboard focus is not lost. */
+.wpscb-chat-admin .wpscb-btn.is-busy,
+.wpscb-chat-admin .wpscb-btn[aria-disabled="true"] { opacity: .7; cursor: progress; transform: none; }
+.wpscb-chat-admin .wpscb-switch.is-busy { cursor: progress; opacity: .7; }
+.wpscb-chat-admin .wpscb-switch.is-busy input { cursor: progress; }
 .wpscb-chat-admin .wpscb-btn.outline { box-shadow: none; }
 .wpscb-chat-admin .wpscb-btn-sm { min-height: 32px; padding: 4px 12px; line-height: 20px; border-radius: 8px; }
-.wpscb-chat-admin .wpscb-btn-danger-outline:hover:not([disabled]) { background: var(--wpscb-c-danger-soft); border-color: #fca5a5; color: var(--wpscb-c-danger); }
+.wpscb-chat-admin .wpscb-btn-danger-outline:hover:not([disabled]):not([aria-disabled="true"]) { background: var(--wpscb-c-danger-soft); border-color: #fca5a5; color: var(--wpscb-c-danger); }
 .wpscb-chat-admin .button-link { color: var(--wpscb-c-primary); text-decoration: none; font-weight: 500; cursor: pointer; background: none; border: 0; padding: 2px 0; }
 .wpscb-chat-admin .button-link:hover { text-decoration: underline; }
 .wpscb-chat-admin .button-link-delete { color: var(--wpscb-c-danger); }
@@ -136,7 +141,8 @@
 .wpscb-chat-admin .wpscb-pill.is-warning { background: #fef3c7; color: #92400e; }
 .wpscb-chat-admin .wpscb-pill.is-closed,
 .wpscb-chat-admin .wpscb-pill.is-muted { background: #f1f5f9; color: #475569; }
-.wpscb-chat-admin .wpscb-pill.is-telegram { background: #e0f2fe; color: #075985; }
+.wpscb-chat-admin .wpscb-pill.is-telegram,
+.wpscb-chat-admin .wpscb-pill.is-info { background: #e0f2fe; color: #075985; }
 
 .wpscb-chat-admin .wpscb-dot { display: inline-block; inline-size: 10px; block-size: 10px; border-radius: 50%; background: #cbd5e1; flex: 0 0 auto; }
 .wpscb-chat-admin .wpscb-dot.is-online { background: var(--wpscb-c-ok); box-shadow: 0 0 0 3px rgba(22, 163, 74, .18); }
@@ -430,7 +436,11 @@ body.wpscb-chat-modal-open { overflow: hidden; }
  * ================================================================== */
 .wpscb-addons { margin-block-start: 12px; }
 .wpscb-addons .wpscb-free-note { max-inline-size: 760px; }
-.wpscb-addons .wpscb-module-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.wpscb-addons .wpscb-free-note p { margin: 0; }
+.wpscb-addons .wpscb-free-note p + p { margin-block-start: 6px; }
+.wpscb-addons .wpscb-installer-on .wpscb-pill { vertical-align: baseline; }
+.wpscb-addons .wpscb-module-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 14px; }
+.wpscb-addons .wpscb-module-grid[aria-busy="true"] .wpscb-module-card { opacity: .85; }
 .wpscb-addons .wpscb-module-grid > .wpscb-chat-empty,
 .wpscb-addons .wpscb-module-grid > .wpscb-chat-loading,
 .wpscb-addons .wpscb-module-grid > .wpscb-chat-notice { grid-column: 1 / -1; }
@@ -439,16 +449,36 @@ body.wpscb-chat-modal-open { overflow: hidden; }
 	box-shadow: var(--wpscb-c-shadow); display: flex; flex-direction: column; gap: 10px;
 }
 .wpscb-addons .wpscb-module-card.is-enabled { border-color: #d9cafc; }
-.wpscb-addons .wpscb-module-top { display: flex; align-items: center; gap: 10px; }
+.wpscb-addons .wpscb-module-top { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+/* Long status texts (e.g. "Connected to <group name>") must not squeeze the add-on name. */
+.wpscb-addons .wpscb-module-top > .wpscb-pill { flex: 0 1 auto; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wpscb-addons .wpscb-module-icon {
 	inline-size: 42px; block-size: 42px; border-radius: 12px; flex: 0 0 auto;
 	display: inline-flex; align-items: center; justify-content: center;
 	background: var(--wpscb-c-primary-soft); color: var(--wpscb-c-primary);
 }
-.wpscb-addons .wpscb-module-name { margin: 0; font-size: 15px; font-weight: 600; flex: 1; min-inline-size: 0; }
+.wpscb-addons .wpscb-module-name { margin: 0; font-size: 15px; font-weight: 600; flex: 1 1 auto; min-inline-size: 6em; }
 .wpscb-addons .wpscb-module-desc { margin: 0; font-size: 13px; color: #475569; line-height: 1.55; flex: 1; }
 .wpscb-addons .wpscb-module-req { margin: 0; font-size: 12.5px; color: var(--wpscb-c-warn); background: var(--wpscb-c-warn-soft); border: 1px solid #fde68a; border-radius: 8px; padding: 6px 10px; }
-.wpscb-addons .wpscb-module-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-block-start: 10px; border-block-start: 1px solid #f1f5f9; }
+.wpscb-addons .wpscb-module-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding-block-start: 10px; border-block-start: 1px solid #f1f5f9; }
+.wpscb-addons .wpscb-module-card.is-remote.is-not-installed { border-style: dashed; }
+.wpscb-addons .wpscb-module-name { overflow-wrap: break-word; }
+.wpscb-addons .wpscb-module-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block-start: -2px; }
+.wpscb-addons .wpscb-version-badge { background: #f1f5f9; color: #334155; font-variant-numeric: tabular-nums; unicode-bidi: isolate; }
+.wpscb-addons .wpscb-module-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-inline-size: 0; }
+.wpscb-addons .wpscb-module-actions a.wpscb-btn { text-decoration: none; display: inline-flex; align-items: center; }
+.wpscb-addons .wpscb-module-actions a.wpscb-btn:focus-visible,
+.wpscb-addons .wpscb-module-help a:focus-visible { box-shadow: var(--wpscb-c-focus); outline: 2px solid transparent; }
+.wpscb-addons .wpscb-module-actions .wpscb-btn[aria-busy="true"] { cursor: progress; }
+.wpscb-addons .wpscb-module-extra { display: flex; flex-direction: column; gap: 4px; margin-block-start: -2px; }
+.wpscb-addons .wpscb-module-help { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--wpscb-c-muted); overflow-wrap: anywhere; }
+.wpscb-addons .wpscb-module-help a { color: var(--wpscb-c-primary); font-weight: 600; }
+.wpscb-addons .wpscb-module-note {
+	display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+	margin: 0; padding: 8px 10px; border-radius: 8px; font-size: 12.5px;
+	background: #f0f9ff; border: 1px solid #bae6fd; color: #075985;
+}
+.wpscb-addons .wpscb-module-retry { grid-column: 1 / -1; }
 
 /* Settings form */
 .wpscb-addons .wpscb-chat-settings-form { display: flex; flex-direction: column; gap: 20px; max-inline-size: 900px; }
@@ -470,7 +500,7 @@ body.wpscb-chat-modal-open { overflow: hidden; }
 }
 .wpscb-addons .wpscb-save-bar .wpscb-settings-save-indicator { padding: 8px 12px; }
 
-/* Telegram wizard */
+/* Step wizard (used by add-on tabs such as Telegram; keep these classes stable) */
 .wpscb-addons .wpscb-wizard { list-style: none; margin: 18px 0 0; padding: 0; counter-reset: none; }
 .wpscb-addons .wpscb-step { position: relative; margin: 0; padding-inline-start: 46px; padding-block-end: 18px; }
 .wpscb-addons .wpscb-step::before {
@@ -534,6 +564,15 @@ body.wpscb-chat-modal-open { overflow: hidden; }
 .wpscb-addons .wpscb-kv-error { color: var(--wpscb-c-danger); overflow-wrap: anywhere; }
 
 @media (max-width: 560px) {
+	.wpscb-addons .wpscb-module-card { padding: 14px; }
+	.wpscb-addons .wpscb-module-foot { flex-direction: column; align-items: stretch; }
+	.wpscb-addons .wpscb-module-actions { flex-direction: column; align-items: stretch; }
+	.wpscb-addons .wpscb-module-actions .wpscb-btn,
+	.wpscb-addons .wpscb-module-foot > .wpscb-btn { inline-size: 100%; min-block-size: 40px; justify-content: center; }
+	.wpscb-addons .wpscb-module-actions .wpscb-switch { align-self: flex-start; }
+	.wpscb-addons .wpscb-module-note { flex-direction: column; align-items: stretch; }
+	.wpscb-addons .wpscb-chat-tabs-wrap .wpscb-tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: thin; }
+	.wpscb-addons .wpscb-chat-tabs-wrap .wpscb-tab { flex: 0 0 auto; }
 	.wpscb-addons .wpscb-setting-control { flex-basis: 100%; inline-size: 100%; }
 	.wpscb-addons .wpscb-step { padding-inline-start: 40px; }
 	.wpscb-chat-toasts { inset-inline: 16px; inset-block-end: 16px; max-inline-size: none; }
