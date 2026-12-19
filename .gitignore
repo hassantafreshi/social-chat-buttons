@@ -1,1 +1,10 @@
 screenshots/banner.psd
+
+# Built add-on zips, signing keys, local Cloudflare state
+/dist/
+/.keys/
+node_modules/
+.wrangler/
+
+# Local QA screenshots
+/qa-screenshots/

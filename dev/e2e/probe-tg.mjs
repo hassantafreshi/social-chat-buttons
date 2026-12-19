@@ -1,0 +1,11 @@
+import { launch, login, context, SITE } from './lib.mjs';
+const b = await launch(); const st = await login( b ); const ctx = await context( b, 'desktop', st ); const p = await ctx.newPage();
+p.on( 'pageerror', ( e ) => console.log( 'pageerror:', e.message ) );
+p.on( 'console', ( m ) => m.type() === 'error' && console.log( 'console.error:', m.text() ) );
+await p.goto( SITE + '/wp-admin/admin.php?page=wpscb_addons#telegram' );
+await p.waitForTimeout( 3500 );
+console.log( 'selected tab:', await p.evaluate( () => document.querySelector( '[role=tab][aria-selected=true]' )?.textContent ) );
+const r = await p.evaluate( async () => ( await window.wp.apiFetch( { path: '/wpscb/v1/admin/modules' } ) ).items.map( ( m ) => `${ m.key } enabled=${ m.enabled } status=${ m.status } registered=${ m.registered }` ) );
+console.log( r.join( '\n' ) );
+console.log( 'location:', p.url() );
+await b.close();

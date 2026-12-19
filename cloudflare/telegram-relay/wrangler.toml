@@ -1,0 +1,32 @@
+# Optional Telegram relay for Social Chat Buttons. Deploy on your OWN Cloudflare account:
+#   cd cloudflare/telegram-relay && npx wrangler deploy
+# No account_id here on purpose: wrangler uses the account you are logged in to.
+name = "scb-telegram-relay"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+
+# Gives you https://scb-telegram-relay.<your-subdomain>.workers.dev
+workers_dev = true
+
+# Variables set in the Cloudflare dashboard survive `wrangler deploy` as long as they are
+# not also defined in [vars] below.
+keep_vars = true
+
+# Do not persist request logs (URLs contain the bot token).
+[observability]
+enabled = false
+
+# Recommended: restrict the relay to your bot(s). The id is the part of the token before ':'.
+# Uncomment and edit, or set the same variables in the dashboard (Settings -> Variables).
+# [vars]
+# ALLOWED_BOT_IDS = "123456789"
+# ALLOWED_TARGET_HOSTS = "www.example.com"   # only needed for /hook/ webhook forwarding
+
+# Optional shared secret (the plugin does not send it yet, see README.md):
+#   npx wrangler secret put RELAY_KEY
+
+# Optional custom domain (if *.workers.dev is filtered where your server is). The zone must be
+# on the same Cloudflare account.
+# routes = [
+#   { pattern = "tg-relay.example.com", custom_domain = true }
+# ]

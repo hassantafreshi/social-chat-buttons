@@ -8,9 +8,15 @@ document.addEventListener( 'DOMContentLoaded', function() {
     const wpscb_advanced = WPSCB_FRONT.advanced || {};
     const wpscb_i18n = WPSCB_FRONT.i18n || {};
     const wpscb_isPreview = WPSCB_FRONT.isPreview || false;
+    // Live chat (v2.0): chat.js / chat.css are only loaded after the visitor interacts.
+    const wpscb_chat = ( WPSCB_FRONT.chat && WPSCB_FRONT.chat.enabled && WPSCB_FRONT.chat.scriptUrl ) ? WPSCB_FRONT.chat : null;
+    const wpscb_chatI18n = ( wpscb_chat && wpscb_chat.i18n ) || {};
 
+    function wpscb_t( key, fallback ) {
+        return wpscb_chatI18n[ key ] || wpscb_i18n[ key ] || fallback;
+    }
 
-    const wpscb_root = document.getElementById('wpscb-widget-root');
+    let wpscb_root = document.getElementById('wpscb-widget-root');
 
     if ( ! wpscb_isPreview && ! wpscb_settings.enabled ) {
         return;
@@ -34,11 +40,23 @@ document.addEventListener( 'DOMContentLoaded', function() {
         ];
     }
 
-    if ( ! wpscb_root || ! wpscb_contacts.length ) {
+    // The root is printed server-side only when contacts exist; create it for chat-only setups.
+    if ( ! wpscb_root && wpscb_chat && document.body ) {
+        wpscb_root = document.createElement('div');
+        wpscb_root.id = 'wpscb-widget-root';
+        wpscb_root.className = wpscb_settings.position === 'left' ? 'wpscb-left' : 'wpscb-right';
+        document.body.appendChild(wpscb_root);
+    }
+
+    if ( ! wpscb_root || ( ! wpscb_contacts.length && ! wpscb_chat ) ) {
         return;
     }
 
-    let wpscb_isOpen = false;
+    let wpscb_isOpen = false;      // contact popup / direct-icons fan is open
+    let wpscb_chatOpen = false;    // chat view is mounted
+    let wpscb_chatLoading = null;  // Promise for chat.js + chat.css
+    const wpscb_els = {};          // references to the rendered widget elements
+    const wpscb_displayMode = wpscb_advanced.display_mode === 'direct' ? 'direct' : 'popup';
 
     function wpscb_getWordPressTime() {
         const timezone = WPSCB_FRONT.timezone || {};
@@ -126,6 +144,22 @@ document.addEventListener( 'DOMContentLoaded', function() {
 
     const wpscb_chatIcon = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/></svg>';
 
+
+    /** '#ffffff' or '#111827', whichever reads better on the average of two hex colours (WCAG luminance). */
+    function wpscb_readableOn(a, b){
+        function lum(hex){
+            var m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(hex||'').trim());
+            if(!m){ return 0; }
+            var h = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1];
+            return [0, 2, 4].map(function(i){
+                var c = parseInt(h.substr(i, 2), 16) / 255;
+                return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+            }).reduce(function(acc, c, i){ return acc + c * [0.2126, 0.7152, 0.0722][i]; }, 0);
+        }
+        var L = (lum(a) + lum(b)) / 2;
+        // Contrast against white vs. against near-black; pick the higher one.
+        return (1.05 / (L + 0.05)) >= ((L + 0.05) / (0.0146 + 0.05)) ? '#ffffff' : '#111827';
+    }
 
     function wpscb_getNetworkIcon(network){
         const svg = {
@@ -244,7 +278,9 @@ document.addEventListener( 'DOMContentLoaded', function() {
         css += '--wpscb-popup-header-end:'+(wpscb_advanced.popup_header_color_end||'#d63384')+';';
         css += '--wpscb-popup-text:'+(wpscb_advanced.popup_text_color||'#212529')+';';
         css += '--wpscb-popup-label:'+(wpscb_advanced.popup_label_color||'#6c757d')+';';
-        css += '--wpscb-popup-header-text:'+(wpscb_advanced.popup_label_color||'#ffffff')+';';
+        // Header text must stay readable on the header gradient (it used to reuse the label colour,
+        // a mid grey, which was nearly invisible on the default purple header).
+        css += '--wpscb-popup-header-text:'+wpscb_readableOn(wpscb_advanced.popup_header_color||'#6610f2', wpscb_advanced.popup_header_color_end||'#d63384')+';';
         css += '--wpscb-contact-bg:'+(wpscb_advanced.contact_bg_color||'#f8f9fa')+';';
         css += '--wpscb-contact-hover:'+(wpscb_advanced.contact_hover_color||'#e2e8f0')+';';
         css += '}';
@@ -284,6 +320,218 @@ document.addEventListener( 'DOMContentLoaded', function() {
 
     }
 
+    const wpscb_chevronIcon = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8.6 16.6 13.2 12 8.6 7.4 10 6l6 6-6 6z"/></svg>';
+
+    function wpscb_contactHTML(c){
+        const url = wpscb_buildURL(c.network, c.value, c.message);
+
+        const avatar = c.photo_url ?
+            `<img src="${wpscb_esc(c.photo_url)}" alt="" class="wpscb-contact-avatar" />` :
+            `<span class="wpscb-contact-avatar-icon" aria-hidden="true">${wpscb_getNetworkIcon(c.network)}</span>`;
+
+        let avail = '';
+        if(c.availability && typeof c.availability === 'object' && !Array.isArray(c.availability)){
+            const hasDefined = Object.keys(c.availability).some(function(day){
+                return Array.isArray(c.availability[day]) && c.availability[day].length > 0 &&
+                    c.availability[day].some(function(s){ return s && s.start && s.end; });
+            });
+            if(hasDefined){
+                const wpNow = wpscb_getWordPressTime();
+                const dayNames = ['sun','mon','tue','wed','thu','fri','sat'];
+                const currentDay = dayNames[wpNow.getDay()];
+                const todaySlots = (c.availability[currentDay] || []).filter(function(s){ return s && s.start && s.end; });
+                if(todaySlots.length > 0){
+                    const firstSlot = todaySlots[0];
+                    const lastSlot = todaySlots[todaySlots.length - 1];
+                    if(!(firstSlot.start === '00:00' && lastSlot.end === '23:59')){
+                        avail = '<div class="wpscb-contact-time" style="color:var(--wpscb-popup-label);">'+wpscb_esc(firstSlot.start)+' - '+wpscb_esc(lastSlot.end)+'</div>';
+                    }
+                }
+            }
+        }
+
+        return `<a href="${wpscb_esc(url)}" target="_blank" rel="noopener" class="wpscb-contact-item">
+            ${avatar}
+            <div class="wpscb-contact-info">
+                <div class="wpscb-contact-name">${wpscb_esc(c.name || c.network)}</div>
+                ${avail}
+            </div>
+        </a>`;
+    }
+
+    /* ---------- Live chat loader ---------- */
+
+    function wpscb_loadChat(){
+        if(window.WPSCB_CHAT) return Promise.resolve(window.WPSCB_CHAT);
+        if(wpscb_chatLoading) return wpscb_chatLoading;
+
+        const head = document.head || document.documentElement;
+        const css = new Promise(function(resolve){
+            if(!wpscb_chat.styleUrl || document.getElementById('wpscb-chat-css')) return resolve();
+            const link = document.createElement('link');
+            link.id = 'wpscb-chat-css';
+            link.rel = 'stylesheet';
+            link.href = wpscb_chat.styleUrl;
+            link.onload = link.onerror = function(){ resolve(); };
+            setTimeout(resolve, 4000); // never block the chat on a slow stylesheet
+            head.appendChild(link);
+        });
+        const js = new Promise(function(resolve, reject){
+            const old = document.getElementById('wpscb-chat-js');
+            if(old) old.remove();
+            const s = document.createElement('script');
+            s.id = 'wpscb-chat-js';
+            s.src = wpscb_chat.scriptUrl;
+            s.async = true;
+            s.onload = function(){
+                if(window.WPSCB_CHAT) resolve(window.WPSCB_CHAT);
+                else reject(new Error('WPSCB_CHAT is missing'));
+            };
+            s.onerror = function(){ reject(new Error('chat.js failed to load')); };
+            head.appendChild(s);
+        });
+
+        wpscb_chatLoading = Promise.all([js, css]).then(function(r){ return r[0]; });
+        wpscb_chatLoading.catch(function(){ wpscb_chatLoading = null; }); // allow a retry on the next interaction
+        return wpscb_chatLoading;
+    }
+
+    function wpscb_preloadChat(){
+        wpscb_loadChat().catch(function(){});
+    }
+
+    function wpscb_bindPreload(el){
+        ['pointerenter', 'focus', 'pointerdown'].forEach(function(ev){
+            el.addEventListener(ev, wpscb_preloadChat, { passive: true, once: true });
+        });
+    }
+
+    function wpscb_buildChatCard(){
+        const s = wpscb_chat.settings || {};
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'wpscb-chat-start';
+
+        const icon = document.createElement('span');
+        icon.className = 'wpscb-chat-start-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.innerHTML = wpscb_chatIcon;
+
+        const text = document.createElement('span');
+        text.className = 'wpscb-chat-start-text';
+        const title = document.createElement('span');
+        title.className = 'wpscb-chat-start-title';
+        title.textContent = wpscb_t('chatWithUs', 'Chat with us');
+        const sub = document.createElement('span');
+        sub.className = 'wpscb-chat-start-sub';
+        sub.textContent = s.reply_time_text || wpscb_t('replyTime', 'We typically reply in a few minutes');
+        text.appendChild(title);
+        text.appendChild(sub);
+
+        const chev = document.createElement('span');
+        chev.className = 'wpscb-chat-start-chevron';
+        chev.setAttribute('aria-hidden', 'true');
+        chev.innerHTML = wpscb_chevronIcon;
+
+        card.appendChild(icon);
+        card.appendChild(text);
+        card.appendChild(chev);
+        wpscb_bindPreload(card);
+        card.addEventListener('click', function(){ wpscb_openChat(card); });
+        return card;
+    }
+
+    function wpscb_setLoading(el, on){
+        if(!el) return;
+        if(on){ el.setAttribute('aria-busy', 'true'); el.classList.add('wpscb-is-loading'); }
+        else { el.removeAttribute('aria-busy'); el.classList.remove('wpscb-is-loading'); }
+    }
+
+    function wpscb_openChat(trigger){
+        if(!wpscb_chat || wpscb_chatOpen || !wpscb_els.chatHost) return;
+        wpscb_setLoading(trigger, true);
+        wpscb_loadChat().then(function(api){
+            wpscb_setLoading(trigger, false);
+            if(wpscb_chatOpen) return;
+            if(wpscb_displayMode === 'direct'){
+                wpscb_els.direct.classList.add('wpscb-direct-hidden');
+                wpscb_isOpen = false;
+                wpscb_els.chatPanel.style.display = 'flex';
+            } else {
+                if(!wpscb_isOpen) return; // closed while chat.js was loading
+                wpscb_els.popup.classList.add('wpscb-popup--chat');
+            }
+            const host = wpscb_els.chatHost;
+            host.hidden = false;
+            wpscb_chatOpen = true;
+            wpscb_syncExpanded();
+            wpscb_setBadge(0);
+            api.mount(host, {
+                config: wpscb_chat,
+                position: wpscb_settings.position === 'left' ? 'left' : 'right',
+                onBack: wpscb_els.chatOnly ? undefined : wpscb_backFromChat,
+                onClose: function(){ wpscb_closeAll(true); }
+            });
+        }).catch(function(err){
+            wpscb_setLoading(trigger, false);
+            if(window.console) window.console.error('[Social Chat Buttons] live chat could not be loaded.', err);
+        });
+    }
+
+    function wpscb_unmountChat(){
+        if(!wpscb_chatOpen) return;
+        wpscb_chatOpen = false;
+        try {
+            if(window.WPSCB_CHAT) window.WPSCB_CHAT.unmount();
+        } catch(e){}
+        if(wpscb_els.chatHost){ wpscb_els.chatHost.hidden = true; wpscb_els.chatHost.textContent = ''; }
+        if(wpscb_els.popup) wpscb_els.popup.classList.remove('wpscb-popup--chat');
+        if(wpscb_els.chatPanel) wpscb_els.chatPanel.style.display = 'none';
+    }
+
+    function wpscb_backFromChat(){
+        wpscb_unmountChat();
+        if(wpscb_displayMode === 'direct'){
+            wpscb_els.direct.classList.remove('wpscb-direct-hidden');
+            wpscb_isOpen = true;
+            if(wpscb_els.chatIcon) wpscb_els.chatIcon.focus();
+        } else if(wpscb_els.chatCard){
+            wpscb_els.chatCard.focus();
+        }
+        wpscb_syncExpanded();
+    }
+
+    /* ---------- Unread badge (localStorage only, no network) ---------- */
+
+    function wpscb_readUnread(){
+        try {
+            return parseInt(window.localStorage.getItem('wpscb_unread'), 10) || 0;
+        } catch(e){
+            return 0;
+        }
+    }
+
+    function wpscb_setBadge(n){
+        const fab = wpscb_els.fab;
+        if(!fab) return;
+        if(n > 0){
+            if(!wpscb_els.badge){
+                wpscb_els.badge = document.createElement('span');
+                wpscb_els.badge.className = 'wpscb-fab-badge';
+                wpscb_els.badge.setAttribute('aria-hidden', 'true');
+                wpscb_els.container.appendChild(wpscb_els.badge);
+            }
+            wpscb_els.badge.textContent = n > 9 ? '9+' : String(n);
+            fab.setAttribute('aria-label', wpscb_els.fabLabel + ' (' + n + ')');
+        } else if(wpscb_els.badge){
+            wpscb_els.badge.remove();
+            wpscb_els.badge = null;
+            fab.setAttribute('aria-label', wpscb_els.fabLabel);
+        }
+    }
+
+    /* ---------- Render ---------- */
+
     function wpscb_render(){
 
         // Option to disable availability filtering (for testing)
@@ -301,8 +549,10 @@ document.addEventListener( 'DOMContentLoaded', function() {
         widgetContainer.className = 'wpscb-widget-root ' + (wpscb_settings.position === 'left' ? 'wpscb-left' : 'wpscb-right');
 
         const fab = document.createElement('button');
+        fab.type = 'button';
         fab.className = 'wpscb-fab';
         fab.setAttribute('aria-label', wpscb_i18n.chat || 'Chat');
+        fab.setAttribute('aria-expanded', 'false');
 
         // Button mode: icon, text, or image
         const mode = wpscb_advanced.button_mode || 'icon';
@@ -325,14 +575,37 @@ document.addEventListener( 'DOMContentLoaded', function() {
             }
         }
 
-        fab.onclick = wpscb_togglePopup;
+        fab.addEventListener('click', wpscb_togglePopup);
 
-        const displayMode = wpscb_advanced.display_mode || 'popup';
+        const chatOnly = !!wpscb_chat && !available.length;
+        wpscb_els.container = widgetContainer;
+        wpscb_els.fab = fab;
+        wpscb_els.fabLabel = fab.getAttribute('aria-label');
+        wpscb_els.chatOnly = chatOnly;
+        if(chatOnly) wpscb_bindPreload(fab);
 
-        if(displayMode === 'direct'){
+        if(wpscb_displayMode === 'direct'){
             // Direct Icons mode — fan out social icons, no popup, no business hours
             const directContainer = document.createElement('div');
+            directContainer.id = 'wpscb-direct-icons';
             directContainer.className = 'wpscb-direct-icons wpscb-direct-hidden';
+            let offset = 0;
+
+            if(wpscb_chat && !chatOnly){
+                // Chat icon is first in the fan (closest to the FAB).
+                const label = wpscb_t('chatWithUs', 'Chat with us');
+                const chatIcon = document.createElement('button');
+                chatIcon.type = 'button';
+                chatIcon.className = 'wpscb-direct-icon wpscb-direct-chat';
+                chatIcon.setAttribute('data-tooltip', label);
+                chatIcon.setAttribute('aria-label', label);
+                chatIcon.innerHTML = wpscb_chatIcon;
+                wpscb_bindPreload(chatIcon);
+                chatIcon.addEventListener('click', function(){ wpscb_openChat(chatIcon); });
+                directContainer.appendChild(chatIcon);
+                wpscb_els.chatIcon = chatIcon;
+                offset = 1;
+            }
 
             available.forEach(function(c, idx){
                 const url = wpscb_buildURL(c.network, c.value, c.message);
@@ -342,120 +615,158 @@ document.addEventListener( 'DOMContentLoaded', function() {
                 a.rel = 'noopener';
                 a.className = 'wpscb-direct-icon';
                 a.setAttribute('data-tooltip', c.name || c.network);
-                a.style.transitionDelay = (idx * 40) + 'ms';
+                a.setAttribute('aria-label', c.name || c.network);
+                a.style.transitionDelay = ((idx + offset) * 40) + 'ms';
                 a.innerHTML = wpscb_getNetworkIcon(c.network);
                 directContainer.appendChild(a);
             });
 
             widgetContainer.appendChild(fab);
             widgetContainer.appendChild(directContainer);
-            wpscb_root.appendChild(widgetContainer);
+            wpscb_els.direct = directContainer;
 
-            document.addEventListener('click', function(e){
-                if(wpscb_isOpen && !directContainer.contains(e.target) && !fab.contains(e.target)){
-                    wpscb_closePopup();
-                }
-            });
-
+            if(wpscb_chat){
+                // Chat panel, anchored like the popup.
+                const panel = document.createElement('div');
+                panel.id = 'wpscb-chat-panel';
+                panel.className = 'wpscb-popup wpscb-popup--chat wpscb-chat-panel';
+                panel.setAttribute('role', 'dialog');
+                panel.setAttribute('aria-label', wpscb_t('chatWithUs', 'Chat with us'));
+                panel.style.display = 'none';
+                const host = document.createElement('div');
+                host.className = 'wpscb-chat-host';
+                host.hidden = true;
+                panel.appendChild(host);
+                widgetContainer.appendChild(panel);
+                wpscb_els.chatPanel = panel;
+                wpscb_els.chatHost = host;
+            }
         } else {
             // Popup mode (default)
             const popup = document.createElement('div');
+            popup.id = 'wpscb-popup';
             popup.className = 'wpscb-popup';
+            popup.setAttribute('role', 'dialog');
+            popup.setAttribute('aria-labelledby', 'wpscb-popup-title');
             popup.style.display = 'none';
             popup.innerHTML = `
                 <div class="wpscb-popup-header">
-                    <span>${wpscb_esc(wpscb_advanced.popup_title || wpscb_i18n.chat || 'Chat')}</span>
-                    <button class="wpscb-popup-close" aria-label="Close">✕</button>
+                    <span id="wpscb-popup-title">${wpscb_esc(wpscb_advanced.popup_title || wpscb_i18n.chat || 'Chat')}</span>
+                    <button type="button" class="wpscb-popup-close" aria-label="${wpscb_esc(wpscb_t('close', 'Close'))}"><span aria-hidden="true">✕</span></button>
                 </div>
-                <div class="wpscb-popup-body">
-                    ${available.map(c => {
-                        const url = wpscb_buildURL(c.network, c.value, c.message);
-
-                        const avatar = c.photo_url ?
-                            `<img src="${wpscb_esc(c.photo_url)}" alt="" class="wpscb-contact-avatar" />` :
-                            `<span class="wpscb-contact-avatar-icon">${wpscb_getNetworkIcon(c.network)}</span>`;
-
-                        let avail = '';
-                        if(c.availability && typeof c.availability === 'object' && !Array.isArray(c.availability)){
-                            const hasDefined = Object.keys(c.availability).some(function(day){
-                                return Array.isArray(c.availability[day]) && c.availability[day].length > 0 &&
-                                    c.availability[day].some(function(s){ return s && s.start && s.end; });
-                            });
-                            if(hasDefined){
-                                const wpNow = wpscb_getWordPressTime();
-                                const dayNames = ['sun','mon','tue','wed','thu','fri','sat'];
-                                const currentDay = dayNames[wpNow.getDay()];
-                                const todaySlots = (c.availability[currentDay] || []).filter(function(s){ return s && s.start && s.end; });
-                                if(todaySlots.length > 0){
-                                    const firstSlot = todaySlots[0];
-                                    const lastSlot = todaySlots[todaySlots.length - 1];
-                                    if(!(firstSlot.start === '00:00' && lastSlot.end === '23:59')){
-                                        avail = '<div class="wpscb-contact-time" style="color:var(--wpscb-popup-label);">'+firstSlot.start+' - '+lastSlot.end+'</div>';
-                                    }
-                                }
-                            }
-                        }
-
-                        return `<a href="${wpscb_esc(url)}" target="_blank" rel="noopener" class="wpscb-contact-item">
-                            ${avatar}
-                            <div class="wpscb-contact-info">
-                                <div class="wpscb-contact-name">${wpscb_esc(c.name || c.network)}</div>
-                                ${avail}
-                            </div>
-                        </a>`;
-                    }).join('')}
-                </div>
+                <div class="wpscb-popup-body"></div>
                 ${!wpscb_advanced.hide_copyright ? `
                     <div class="wpscb-popup-footer">
-                        <div style="font-size:11px;color:var(--wpscb-popup-label);">${WPSCB_FRONT.i18n.poweredBy}</div>
+                        <div style="font-size:11px;color:var(--wpscb-popup-label);">${wpscb_i18n.poweredBy || ''}</div>
                     </div>
                 ` : ''}
             `;
 
+            const body = popup.querySelector('.wpscb-popup-body');
+            if(wpscb_chat){
+                // Pinned "Chat with us" card at the top; contacts stay below.
+                const card = wpscb_buildChatCard();
+                body.appendChild(card);
+                wpscb_els.chatCard = card;
+                if(available.length){
+                    const divider = document.createElement('div');
+                    divider.className = 'wpscb-popup-divider';
+                    divider.textContent = wpscb_t('orContinueIn', 'or continue in');
+                    body.appendChild(divider);
+                }
+                const host = document.createElement('div');
+                host.className = 'wpscb-chat-host';
+                host.hidden = true;
+                popup.appendChild(host);
+                wpscb_els.chatHost = host;
+            }
+            body.insertAdjacentHTML('beforeend', available.map(wpscb_contactHTML).join(''));
+
             widgetContainer.appendChild(fab);
             widgetContainer.appendChild(popup);
-            wpscb_root.appendChild(widgetContainer);
+            wpscb_els.popup = popup;
 
-            popup.querySelector('.wpscb-popup-close').onclick = wpscb_closePopup;
-            document.addEventListener('click', (e) => {
-                if(wpscb_isOpen && !popup.contains(e.target) && !fab.contains(e.target)){
-                    wpscb_closePopup();
-                }
-            });
+            popup.querySelector('.wpscb-popup-close').addEventListener('click', function(){ wpscb_closeAll(true); });
+        }
+
+        wpscb_root.appendChild(widgetContainer);
+        wpscb_syncExpanded();
+        if(wpscb_chat) wpscb_setBadge(wpscb_readUnread());
+    }
+
+    function wpscb_syncExpanded(){
+        const fab = wpscb_els.fab;
+        if(!fab) return;
+        fab.setAttribute('aria-expanded', (wpscb_isOpen || wpscb_chatOpen) ? 'true' : 'false');
+        let controls = 'wpscb-popup';
+        if(wpscb_displayMode === 'direct'){
+            controls = (wpscb_chatOpen || wpscb_els.chatOnly) ? 'wpscb-chat-panel' : 'wpscb-direct-icons';
+        }
+        fab.setAttribute('aria-controls', controls);
+    }
+
+    function wpscb_openWidget(){
+        if(wpscb_displayMode === 'direct'){
+            if(wpscb_els.chatOnly){ wpscb_openChat(wpscb_els.fab); return; }
+            const direct = wpscb_els.direct;
+            if(!direct) return;
+            direct.classList.remove('wpscb-direct-hidden');
+            wpscb_isOpen = true;
+            wpscb_syncExpanded();
+            const first = direct.querySelector('a, button');
+            if(first) first.focus({ preventScroll: true });
+        } else {
+            const popup = wpscb_els.popup;
+            if(!popup) return;
+            popup.style.display = 'flex';
+            wpscb_isOpen = true;
+            wpscb_syncExpanded();
+            if(wpscb_els.chatOnly){ wpscb_openChat(wpscb_els.chatCard); return; }
+            const first = popup.querySelector('.wpscb-popup-body a, .wpscb-popup-body button');
+            if(first) first.focus({ preventScroll: true });
         }
     }
 
     function wpscb_togglePopup(){
-        const displayMode = wpscb_advanced.display_mode || 'popup';
-        if(displayMode === 'direct'){
-            const direct = wpscb_root.querySelector('.wpscb-direct-icons');
-            if(!direct) return;
-            wpscb_isOpen = !wpscb_isOpen;
-            if(wpscb_isOpen){
-                direct.classList.remove('wpscb-direct-hidden');
-            } else {
-                direct.classList.add('wpscb-direct-hidden');
-            }
+        if(wpscb_isOpen || wpscb_chatOpen){
+            wpscb_closeAll(false);
         } else {
-            const popup = wpscb_root.querySelector('.wpscb-popup');
-            if(!popup) return;
-            wpscb_isOpen = !wpscb_isOpen;
-            popup.style.display = wpscb_isOpen ? 'flex' : 'none';
+            wpscb_openWidget();
         }
     }
 
-    function wpscb_closePopup(){
-        const displayMode = wpscb_advanced.display_mode || 'popup';
-        if(displayMode === 'direct'){
-            const direct = wpscb_root.querySelector('.wpscb-direct-icons');
-            if(direct){ direct.classList.add('wpscb-direct-hidden'); wpscb_isOpen = false; }
-        } else {
-            const popup = wpscb_root.querySelector('.wpscb-popup');
-            if(popup){ popup.style.display = 'none'; wpscb_isOpen = false; }
-        }
+    function wpscb_closeAll(returnFocus){
+        wpscb_unmountChat();
+        if(wpscb_els.direct) wpscb_els.direct.classList.add('wpscb-direct-hidden');
+        if(wpscb_els.popup) wpscb_els.popup.style.display = 'none';
+        wpscb_isOpen = false;
+        wpscb_syncExpanded();
+        if(returnFocus && wpscb_els.fab) wpscb_els.fab.focus();
     }
 
     // Apply advanced settings as CSS variables first
     wpscb_applyAdvancedStyles();
     wpscb_render();
+
+    // Global listeners are registered exactly once (not on every render).
+    document.addEventListener('click', function(e){
+        // The chat panel only closes explicitly (close button, FAB, Esc) so an open conversation is not lost by a stray click.
+        if(!wpscb_isOpen || wpscb_chatOpen || !wpscb_els.container) return;
+        const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+        if(path.indexOf(wpscb_els.container) !== -1 || wpscb_els.container.contains(e.target)) return;
+        wpscb_closeAll(false);
+    });
+
+    document.addEventListener('keydown', function(e){
+        if(e.key !== 'Escape' && e.key !== 'Esc') return;
+        if(!wpscb_isOpen && !wpscb_chatOpen) return;
+        wpscb_closeAll(true);
+    });
+
+    if(wpscb_chat){
+        // Keep the badge in sync with other tabs (still no network).
+        window.addEventListener('storage', function(e){
+            if(e.key === 'wpscb_unread' && !wpscb_chatOpen) wpscb_setBadge(parseInt(e.newValue, 10) || 0);
+        });
+    }
 });

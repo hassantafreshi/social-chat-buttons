@@ -1,0 +1,51 @@
+# Files excluded from the WordPress.org build (SVN trunk/tag and the release zip).
+# rsync --exclude-from syntax: a leading "/" anchors the pattern to the repository root.
+# Used by .github/workflows/deploy.yml (10up deploy action) and the Plugin Check job in ci.yml.
+#
+# Shipped: wpscb.php, uninstall.php, readme.txt, includes/, assets/, languages/.
+
+# Version control, CI and tooling
+.git*
+.distignore
+.phpcs.xml.dist
+.editorconfig
+.wp-env.json
+/.wordpress-org
+/dist
+/docs
+/dev
+/tests
+/cloudflare
+/addons
+/bin
+/.keys
+.wrangler
+node_modules
+/vendor
+composer.json
+composer.lock
+package.json
+package-lock.json
+phpunit.xml*
+
+# Landing page / repository-only files
+/index.html
+/lang
+/LANDING-README.md
+/function-prefixing-status.md
+/roadmap.txt
+/social-chat-buttons.png
+*.md
+
+# WordPress.org page assets go to SVN /assets via ASSETS_DIR, not into the plugin
+/screenshots
+screenshots/*.psd
+*.psd
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+*.log
+.idea
+.vscode
+/qa-screenshots
